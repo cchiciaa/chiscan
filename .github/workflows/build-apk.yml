@@ -2,11 +2,7 @@ name: Build Android APK (v1.0_dev)
 
 on:
   push:
-    branches:
-      - v1.0_dev
   pull_request:
-    branches:
-      - v1.0_dev
   workflow_dispatch:
 
 permissions:
@@ -73,7 +69,7 @@ jobs:
 
   publish:
     needs: build
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/v1.0_dev' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write

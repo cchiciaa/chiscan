@@ -29,10 +29,10 @@ perlu memberikan ID pengguna aktif dan memanggil `clearUserData()` saat logout.
 
 ## CI P11
 
-Push atau pull request ke branch `v1.0_dev` menjalankan analisis statis, seluruh
-test dalam lima putaran (minimal 200 eksekusi), lalu membangun APK debug dan
-release. Kegagalan analisis atau test menghentikan workflow sebelum build.
-GitHub prerelease hanya dipublikasikan dari push/manual run, bukan pull request.
+Push atau pull request menjalankan analisis statis, seluruh test dalam lima
+putaran (minimal 200 eksekusi), lalu membangun APK debug dan release. Kegagalan
+analisis atau test menghentikan workflow sebelum build. GitHub prerelease hanya
+dipublikasikan dari push/manual run pada branch `v1.0_dev`, bukan pull request.
 
 Untuk bukti progres, buka **Actions** di GitHub, pilih workflow
 **Build Android APK (v1.0_dev)** dan run terbaru, lalu ambil screenshot ringkasan
