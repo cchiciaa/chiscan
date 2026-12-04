@@ -133,9 +133,12 @@ class BillSession {
     final shares = List<int>.filled(participants.length, 0);
     for (final item in items) {
       final selectedIds = item.allocatedParticipantIds;
-      final recipients = selectedIds.isEmpty
+      final selectedParticipants = participants
+          .where((participant) => selectedIds.contains(participant.id))
+          .toList();
+      final recipients = selectedIds.isEmpty || selectedParticipants.isEmpty
           ? participants
-          : participants.where((participant) => selectedIds.contains(participant.id)).toList();
+          : selectedParticipants;
       if (recipients.isEmpty) continue;
       final allocated = _allocateWholeAmount(item.totalPrice, recipients.length);
       for (var i = 0; i < recipients.length; i++) {

@@ -34,9 +34,15 @@ jobs:
         working-directory: apps/mobile
         run: flutter pub get
 
-      - name: Run tests
+      - name: Run test suite (5 rounds)
         working-directory: apps/mobile
-        run: flutter test
+        shell: bash
+        run: |
+          set -euo pipefail
+          for round in 1 2 3 4 5; do
+            echo "## Test round ${round}/5"
+            flutter test --reporter expanded
+          done
 
       - name: Build Android APK
         working-directory: apps/mobile

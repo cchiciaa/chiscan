@@ -126,6 +126,35 @@ void main() {
     expect(shares.map((share) => share.amount).toSet().length, 2);
   });
 
+  test('Alokasi kedaluwarsa membagi total ke peserta tersisa', () {
+    const participants = [
+      BillParticipant(id: 'p1', name: 'Ahmad'),
+      BillParticipant(id: 'p2', name: 'Siti'),
+    ];
+    const session = BillSession(
+      id: 'stale-allocation',
+      title: 'Makan',
+      hostName: 'Ahmad',
+      grandTotalAmount: 100,
+      participantCount: 2,
+      participants: participants,
+      items: [
+        BillItem(
+          id: 'i1',
+          name: 'Item dengan alokasi lama',
+          price: 100,
+          quantity: 1,
+          allocatedParticipantIds: ['removed-participant'],
+        ),
+      ],
+    );
+
+    final shares = session.calculateShares();
+
+    expect(shares.map((share) => share.amount), [50, 50]);
+    expect(shares.fold<int>(0, (sum, share) => sum + share.amount), 100);
+  });
+
   testWidgets('menampilkan initial loading', (tester) async {
     final completer = Completer<List<BillSession>>();
     final repository = FakeBillSessionRepository(fetchCompleter: completer);
