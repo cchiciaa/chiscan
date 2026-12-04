@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import '../config/api_config.dart';
 import '../models/bill_session.dart';
 
 class ApiException implements Exception {
@@ -12,20 +14,34 @@ class ApiException implements Exception {
   String toString() => 'ApiException: $message (Status: $statusCode)';
 }
 
+Future<T> withApiTimeout<T>(Future<T> request, Duration timeout) async {
+  try {
+    return await request.timeout(timeout);
+  } on TimeoutException {
+    throw const ApiException('Request timed out.');
+  }
+}
+
 class BillSessionApiClient {
   BillSessionApiClient({
     http.Client? client,
     String? baseUrl,
+    Duration? timeout,
   })  : _client = client ?? http.Client(),
-        baseUrl = baseUrl ?? 'http://localhost:3000/api';
+        baseUrl = baseUrl ?? ApiConfig.baseUrl,
+        _timeout = timeout ?? ApiConfig.requestTimeout;
 
   final http.Client _client;
   final String baseUrl;
+  final Duration _timeout;
 
   Future<List<BillSession>> getSessions() async {
-    final response = await _client.get(
-      Uri.parse('$baseUrl/sessions'),
-      headers: {'Accept': 'application/json'},
+    final response = await withApiTimeout(
+      _client.get(
+        Uri.parse('$baseUrl/sessions'),
+        headers: {'Accept': 'application/json'},
+      ),
+      _timeout,
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -56,18 +72,21 @@ class BillSessionApiClient {
     List<BillParticipant>? participants,
     List<BillItem>? items,
   }) async {
-    final response = await _client.post(
-      Uri.parse('$baseUrl/sessions'),
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-      body: jsonEncode({
-        'title': title,
-        'hostName': hostName,
-        'participants': participants?.map((participant) => participant.toJson()).toList(),
-        'items': items?.map((item) => item.toJson()).toList(),
-      }),
+    final response = await withApiTimeout(
+      _client.post(
+        Uri.parse('$baseUrl/sessions'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: jsonEncode({
+          'title': title,
+          'hostName': hostName,
+          'participants': participants?.map((participant) => participant.toJson()).toList(),
+          'items': items?.map((item) => item.toJson()).toList(),
+        }),
+      ),
+      _timeout,
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -92,18 +111,21 @@ class BillSessionApiClient {
     List<BillParticipant>? participants,
     List<BillItem>? items,
   }) async {
-    final response = await _client.put(
-      Uri.parse('$baseUrl/sessions/$id'),
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-      body: jsonEncode({
-        'title': title,
-        'hostName': hostName,
-        'participants': participants?.map((participant) => participant.toJson()).toList(),
-        'items': items?.map((item) => item.toJson()).toList(),
-      }),
+    final response = await withApiTimeout(
+      _client.put(
+        Uri.parse('$baseUrl/sessions/$id'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: jsonEncode({
+          'title': title,
+          'hostName': hostName,
+          'participants': participants?.map((participant) => participant.toJson()).toList(),
+          'items': items?.map((item) => item.toJson()).toList(),
+        }),
+      ),
+      _timeout,
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -122,9 +144,12 @@ class BillSessionApiClient {
   }
 
   Future<void> deleteSession(String id) async {
-    final response = await _client.delete(
-      Uri.parse('$baseUrl/sessions/$id'),
-      headers: {'Accept': 'application/json'},
+    final response = await withApiTimeout(
+      _client.delete(
+        Uri.parse('$baseUrl/sessions/$id'),
+        headers: {'Accept': 'application/json'},
+      ),
+      _timeout,
     );
 
     if (response.statusCode < 200 || response.statusCode >= 300) {

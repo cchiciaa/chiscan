@@ -1,13 +1,35 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:chiscan_mobile/models/bill_session.dart';
+import 'package:chiscan_mobile/config/api_config.dart';
 import 'package:chiscan_mobile/repositories/bill_session_repository.dart';
 import 'package:chiscan_mobile/services/bill_session_api_client.dart';
 
 void main() {
   group('P6 Unit Test - Model & API Integration (BillSession)', () {
+    test('API URL defaults to shared configuration', () {
+      final client = MockClient((request) async => http.Response('', 200));
+      expect(BillSessionApiClient(client: client).baseUrl, ApiConfig.baseUrl);
+    });
+
+    test('request timeout is surfaced as ApiException', () async {
+      final mockClient = MockClient((request) => Completer<http.Response>().future);
+      final apiClient = BillSessionApiClient(
+        client: mockClient,
+        timeout: const Duration(milliseconds: 20),
+      );
+
+      expect(
+        () => apiClient.getSessions(),
+        throwsA(
+          isA<ApiException>().having((error) => error.message, 'message', 'Request timed out.'),
+        ),
+      );
+    });
+
     test('1. Model Valid - berhasil mem-parsing JSON valid ke instance BillSession', () {
       final validJson = {
         'id': 'session-101',
@@ -30,6 +52,22 @@ void main() {
       expect(session.grandTotalAmount, 150000);
       expect(session.participantCount, 3);
       expect(session.toJson(), validJson);
+    });
+
+    test('Payment status peserta kompatibel dan round-trip melalui JSON', () {
+      final paid = BillParticipant.fromJson({
+        'id': 'participant-1',
+        'name': 'Siti',
+        'status': 'paid',
+      });
+      final legacy = BillParticipant.fromJson({
+        'id': 'participant-2',
+        'name': 'Budi',
+      });
+
+      expect(paid.status, PaymentStatus.paid);
+      expect(paid.toJson()['status'], 'paid');
+      expect(legacy.status, PaymentStatus.pending);
     });
 
     test('2. Model Invalid - melempar FormatException jika field wajib tidak ada atau tipe data salah', () {

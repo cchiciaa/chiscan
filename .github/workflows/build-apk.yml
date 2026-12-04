@@ -4,10 +4,13 @@ on:
   push:
     branches:
       - v1.0_dev
+  pull_request:
+    branches:
+      - v1.0_dev
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -34,6 +37,10 @@ jobs:
         working-directory: apps/mobile
         run: flutter pub get
 
+      - name: Analyze Flutter code
+        working-directory: apps/mobile
+        run: flutter analyze
+
       - name: Run test suite (5 rounds)
         working-directory: apps/mobile
         shell: bash
@@ -44,15 +51,39 @@ jobs:
             flutter test --reporter expanded
           done
 
-      - name: Build Android APK
+      - name: Build Debug APK
+        working-directory: apps/mobile
+        run: flutter build apk --debug
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chiscan-v1.0_dev-debug-apk
+          path: apps/mobile/build/app/outputs/flutter-apk/app-debug.apk
+
+      - name: Build Release APK
         working-directory: apps/mobile
         run: flutter build apk --release
 
-      - name: Upload APK Artifact
+      - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: chiscan-v1.0_dev-apk
+          name: chiscan-v1.0_dev-release-apk
           path: apps/mobile/build/app/outputs/flutter-apk/app-release.apk
+
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download Release APK Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: chiscan-v1.0_dev-release-apk
+          path: release-apk
 
       - name: Publish to GitHub Release
         uses: softprops/action-gh-release@v2
@@ -61,4 +92,4 @@ jobs:
           target_commitish: v1.0_dev
           name: ChiScan v1.0_dev
           prerelease: true
-          files: apps/mobile/build/app/outputs/flutter-apk/app-release.apk
+          files: release-apk/app-release.apk

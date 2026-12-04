@@ -1,13 +1,56 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chiscan_mobile/models/user_profile.dart';
+import 'package:chiscan_mobile/config/api_config.dart';
 import 'package:chiscan_mobile/repositories/profile_repository.dart';
 import 'package:chiscan_mobile/services/bill_session_api_client.dart';
 
 void main() {
+  test('Local profile storage is isolated per user', () async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = await SharedPreferences.getInstance();
+    final firstUser = LocalProfileRepository.forUser(
+      preferences: storage,
+      userId: 'user-1',
+    );
+    final secondUser = LocalProfileRepository.forUser(
+      preferences: storage,
+      userId: 'user-2',
+    );
+
+    await firstUser.updateProfile(
+      UserProfile.defaultProfile.copyWith(id: 'user-1', name: 'Siti'),
+    );
+
+    expect((await firstUser.fetchProfile()).name, 'Siti');
+    expect((await secondUser.fetchProfile()).name, UserProfile.defaultProfile.name);
+  });
+
   group('Pemisahan Tanggung Jawab - Profile Repository (API Requests)', () {
+    test('API URL defaults to shared configuration', () {
+      final client = MockClient((request) async => http.Response('', 200));
+      expect(ApiProfileRepository(client: client).baseUrl, ApiConfig.baseUrl);
+    });
+
+    test('request timeout is surfaced as ApiException', () async {
+      final mockClient = MockClient((request) => Completer<http.Response>().future);
+      final repository = ApiProfileRepository(
+        client: mockClient,
+        timeout: const Duration(milliseconds: 20),
+      );
+
+      expect(
+        () => repository.fetchProfile(),
+        throwsA(
+          isA<ApiException>().having((error) => error.message, 'message', 'Request timed out.'),
+        ),
+      );
+    });
+
     test('1. fetchProfile API Sukses - memanggil endpoint GET /api/profile dan mem-parsing model', () async {
       final mockClient = MockClient((request) async {
         expect(request.method, 'GET');

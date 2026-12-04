@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/bill_session.dart';
+import '../providers/bill_session_provider.dart';
+import '../utils/ui_feedback.dart';
 import '../widgets/adaptive_container.dart';
 
 class SessionDetailScreen extends ConsumerStatefulWidget {
@@ -15,10 +17,57 @@ class SessionDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
-  List<BillParticipant> get _participants => widget.session.participants;
-  List<BillItem> get _items => widget.session.items;
-  int get _grandTotal => widget.session.calculatedGrandTotal;
-  List<BillShare> get _shares => widget.session.calculateShares();
+  late BillSession _session;
+  bool _isUpdatingPaymentStatus = false;
+
+  List<BillParticipant> get _participants => _session.participants;
+  List<BillItem> get _items => _session.items;
+  int get _grandTotal => _session.calculatedGrandTotal;
+  List<BillShare> get _shares => _session.calculateShares();
+
+  @override
+  void initState() {
+    super.initState();
+    _session = widget.session;
+  }
+
+  Future<void> _togglePaymentStatus(BillParticipant participant) async {
+    if (_isUpdatingPaymentStatus) return;
+    final nextStatus = switch (participant.status) {
+      PaymentStatus.pending => PaymentStatus.paid,
+      PaymentStatus.paid => PaymentStatus.unpaid,
+      PaymentStatus.unpaid => PaymentStatus.pending,
+    };
+    final updatedParticipants = _participants
+        .map((current) => current.id == participant.id
+            ? current.copyWith(status: nextStatus)
+            : current)
+        .toList();
+    final updatedSession = _session.copyWith(participants: updatedParticipants);
+
+    setState(() => _isUpdatingPaymentStatus = true);
+    try {
+      await ref.read(billSessionRepositoryProvider).updateSession(
+            id: _session.id,
+            title: _session.title,
+            hostName: _session.hostName,
+            participants: updatedParticipants,
+            items: _items.isEmpty ? null : _items,
+            taxBasisPoints: _session.taxBasisPoints,
+            serviceBasisPoints: _session.serviceBasisPoints,
+            discountAmount: _session.discountAmount,
+          );
+      if (!mounted) return;
+      setState(() => _session = updatedSession);
+      ref.invalidate(billSessionsProvider);
+    } catch (error) {
+      if (mounted) {
+        UiFeedback.showError(context, 'Gagal menyimpan status pembayaran: $error');
+      }
+    } finally {
+      if (mounted) setState(() => _isUpdatingPaymentStatus = false);
+    }
+  }
 
   Future<void> _sendNotification() async {
     await Clipboard.setData(ClipboardData(text: _buildReminderText()));
@@ -68,9 +117,13 @@ Silakan transfer ke rekening host. Terima kasih!
     final perPerson = _participants.isEmpty
         ? 0
         : (_grandTotal / _participants.length).round();
+    final paidCount = _participants
+        .where((participant) => participant.status == PaymentStatus.paid)
+        .length;
+    final unpaidCount = _participants.length - paidCount;
 
     return Scaffold(
-      appBar: AppBar(title: Text(widget.session.title)),
+      appBar: AppBar(title: Text(_session.title)),
       body: SafeArea(
         child: AdaptiveContainer(
           maxWidth: 720,
@@ -83,7 +136,7 @@ Silakan transfer ke rekening host. Terima kasih!
                 child: Padding(
                   padding: const EdgeInsets.all(20),
                   child: Semantics(
-                    label: 'Total tagihan Rp $_grandTotal, estimasi Rp $perPerson per orang, host ${widget.session.hostName}',
+                    label: 'Total tagihan Rp $_grandTotal, estimasi Rp $perPerson per orang, host ${_session.hostName}',
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -102,7 +155,7 @@ Silakan transfer ke rekening host. Terima kasih!
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              'Host: ${widget.session.hostName}',
+                              'Host: ${_session.hostName}',
                               style: const TextStyle(fontWeight: FontWeight.w500),
                             ),
                             Text(
@@ -146,6 +199,10 @@ Silakan transfer ke rekening host. Terima kasih!
               ),
               const SizedBox(height: 28),
               Text('Peserta Tagihan (${_participants.length})', style: Theme.of(context).textTheme.titleMedium),
+              Text(
+                'Lunas: $paidCount • Belum lunas: $unpaidCount',
+                key: const Key('payment-status-summary'),
+              ),
               const SizedBox(height: 8),
               if (_participants.isEmpty)
                 const Card(
@@ -170,9 +227,16 @@ Silakan transfer ke rekening host. Terima kasih!
                         style: const TextStyle(fontWeight: FontWeight.w500),
                       ),
                       subtitle: Text('Bagian: Rp ${share.amount}'),
-                      trailing: Chip(
-                        label: const Text('PENDING'),
-                        backgroundColor: Colors.orange.shade100,
+                      trailing: ActionChip(
+                        key: Key('payment-status-${share.participant.id}'),
+                        tooltip: 'Ketuk untuk mengubah status pembayaran',
+                        label: Text(share.participant.status.name.toUpperCase()),
+                        backgroundColor: share.participant.status == PaymentStatus.paid
+                            ? Colors.green.shade100
+                            : Colors.orange.shade100,
+                        onPressed: _isUpdatingPaymentStatus
+                            ? null
+                            : () => _togglePaymentStatus(share.participant),
                       ),
                     ),
                   ),

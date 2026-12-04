@@ -2,7 +2,8 @@
 
 Aplikasi Flutter untuk Smart Split Bill. Aplikasi mendukung pembuatan sesi
 tagihan, penyimpanan lokal, state management Riverpod, dan boundary integrasi
-REST API.
+REST API. Form sesi menerima pajak, biaya layanan, dan diskon; layar detail
+menyimpan status pembayaran per peserta.
 
 ## Menjalankan
 
@@ -16,16 +17,22 @@ flutter run
 
 Tanpa backend, aplikasi menggunakan repository lokal berbasis
 `shared_preferences`. Integrasi API menggunakan base URL default
-`http://localhost:3000/api` dan dapat dikonfigurasi melalui konstruktor
-`BillSessionApiClient`.
+`http://localhost:3000/api`; ubah melalui
+`--dart-define=API_BASE_URL=https://api.example.com/api`. Request API memiliki
+timeout agar kegagalan koneksi tidak membuat layar menunggu tanpa batas.
+Android hanya mengizinkan HTTP cleartext pada build debug; release harus
+menggunakan HTTPS.
+
+Repository lokal mengisolasi sesi dan profil berdasarkan `userId`. Aplikasi
+saat ini belum menyediakan login atau perpindahan akun; integrasi autentikasi
+perlu memberikan ID pengguna aktif dan memanggil `clearUserData()` saat logout.
 
 ## CI P11
 
-Push ke branch `v1.0_dev` menjalankan seluruh test lima kali. Suite saat ini
-memiliki 41 test, sehingga CI menjalankan 205 eksekusi test. Jika salah satu
-test gagal, workflow berhenti sebelum build APK dan publish GitHub prerelease.
-Jika semuanya lulus, APK dibangun dan dipublikasikan sebagai prerelease untuk
-testing.
+Push atau pull request ke branch `v1.0_dev` menjalankan analisis statis, seluruh
+test dalam lima putaran (minimal 200 eksekusi), lalu membangun APK debug dan
+release. Kegagalan analisis atau test menghentikan workflow sebelum build.
+GitHub prerelease hanya dipublikasikan dari push/manual run, bukan pull request.
 
 Untuk bukti progres, buka **Actions** di GitHub, pilih workflow
 **Build Android APK (v1.0_dev)** dan run terbaru, lalu ambil screenshot ringkasan

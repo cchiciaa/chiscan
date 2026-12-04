@@ -1,5 +1,5 @@
-/// Aturan validasi profil pengguna (Single Responsibility Functions)
-/// Setiap fungsi berfokus pada satu aturan input spesifik tanpa duplikasi logika.
+// Aturan validasi profil pengguna (Single Responsibility Functions)
+// Setiap fungsi berfokus pada satu aturan input spesifik tanpa duplikasi logika.
 
 class ProfileValidationResult {
   const ProfileValidationResult({

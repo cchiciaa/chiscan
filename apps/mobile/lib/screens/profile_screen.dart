@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../models/user_profile.dart';
 import '../providers/profile_provider.dart';
 import '../widgets/adaptive_container.dart';
 import '../widgets/profile_form.dart';

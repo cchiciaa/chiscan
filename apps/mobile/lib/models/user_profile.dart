@@ -1,4 +1,6 @@
 class UserProfile {
+  static const defaultUserId = 'user-default-1';
+
   const UserProfile({
     required this.id,
     required this.name,
@@ -16,7 +18,7 @@ class UserProfile {
   final String accountNumber;
 
   static const defaultProfile = UserProfile(
-    id: 'user-default-1',
+    id: defaultUserId,
     name: 'Nadia Pratama',
     email: 'nadia@chiscan.app',
     phoneNumber: '081234567890',

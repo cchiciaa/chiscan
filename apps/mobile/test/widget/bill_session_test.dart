@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +9,7 @@ import 'package:chiscan_mobile/models/bill_session.dart';
 import 'package:chiscan_mobile/repositories/bill_session_repository.dart';
 import 'package:chiscan_mobile/screens/create_session_screen.dart';
 import 'package:chiscan_mobile/screens/dashboard_screen.dart';
+import 'package:chiscan_mobile/screens/session_detail_screen.dart';
 import 'package:chiscan_mobile/providers/bill_session_provider.dart';
 
 class FakeBillSessionRepository implements BillSessionRepository {
@@ -39,18 +41,29 @@ class FakeBillSessionRepository implements BillSessionRepository {
     required String hostName,
     List<BillParticipant>? participants,
     List<BillItem>? items,
+    int taxBasisPoints = 0,
+    int serviceBasisPoints = 0,
+    int discountAmount = 0,
   }) async {
     createCount++;
     if (submitCompleter != null) return submitCompleter!.future;
     if (failure != null) throw failure!;
-    final session = BillSession(
+    final subtotal =
+        (items ?? const []).fold<int>(0, (sum, item) => sum + item.totalPrice);
+    final sessionWithFees = BillSession(
       id: 'new-$createCount',
       title: title,
       hostName: hostName,
-      grandTotalAmount: (items ?? const []).fold<int>(0, (sum, item) => sum + item.totalPrice),
+      grandTotalAmount: subtotal,
       participantCount: participants?.length ?? 0,
       participants: participants ?? const [],
       items: items ?? const [],
+      taxBasisPoints: taxBasisPoints,
+      serviceBasisPoints: serviceBasisPoints,
+      discountAmount: discountAmount,
+    );
+    final session = sessionWithFees.copyWith(
+      grandTotalAmount: sessionWithFees.calculatedGrandTotal,
     );
     sessions = [session, ...sessions];
     return session;
@@ -63,6 +76,9 @@ class FakeBillSessionRepository implements BillSessionRepository {
     required String hostName,
     List<BillParticipant>? participants,
     List<BillItem>? items,
+    int? taxBasisPoints,
+    int? serviceBasisPoints,
+    int? discountAmount,
   }) async {
     updateCount++;
     if (failure != null) throw failure!;
@@ -70,16 +86,26 @@ class FakeBillSessionRepository implements BillSessionRepository {
     if (index == -1) throw Exception('Sesi tidak ditemukan.');
     final savedParticipants = participants ?? sessions[index].participants;
     final savedItems = items ?? sessions[index].items;
-    final updated = sessions[index].copyWith(
+    final oldSession = sessions[index];
+    final updated = oldSession.copyWith(
       title: title,
       hostName: hostName,
       participants: savedParticipants,
       items: savedItems,
       participantCount: savedParticipants.length,
-      grandTotalAmount: savedItems.fold<int>(0, (sum, item) => sum + item.totalPrice),
+      taxBasisPoints: taxBasisPoints,
+      serviceBasisPoints: serviceBasisPoints,
+      discountAmount: discountAmount,
     );
-    sessions = [...sessions]..[index] = updated;
-    return updated;
+    final calculatedTotal = updated.items.isEmpty
+        ? updated.grandTotalAmount
+        : updated.subtotalAmount +
+            (updated.subtotalAmount * updated.taxBasisPoints ~/ 10000) +
+            (updated.subtotalAmount * updated.serviceBasisPoints ~/ 10000) -
+            updated.discountAmount;
+    final saved = updated.copyWith(grandTotalAmount: calculatedTotal);
+    sessions = [...sessions]..[index] = saved;
+    return saved;
   }
 
   @override
@@ -218,6 +244,74 @@ void main() {
     expect(find.text('Nama host wajib diisi.'), findsOneWidget);
   });
 
+  testWidgets('form menyimpan pajak, biaya layanan, dan diskon pada total sesi', (tester) async {
+    final repository = FakeBillSessionRepository();
+    await tester.pumpWidget(wrap(const CreateSessionScreen(), repository));
+    await tester.enterText(find.byKey(const Key('session-title-field')), 'Makan Bersama');
+    await tester.enterText(find.byKey(const Key('host-name-field')), 'Sari');
+    await tester.ensureVisible(find.byKey(const Key('item-name-field')));
+    await tester.enterText(find.byKey(const Key('item-name-field')), 'Makanan');
+    await tester.enterText(find.byKey(const Key('item-price-field')), '100000');
+    await tester.ensureVisible(find.byKey(const Key('add-item-button')));
+    await tester.tap(find.byKey(const Key('add-item-button')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('session-tax-percentage-field')));
+    await tester.enterText(find.byKey(const Key('session-tax-percentage-field')), '10');
+    await tester.ensureVisible(find.byKey(const Key('session-service-percentage-field')));
+    await tester.enterText(find.byKey(const Key('session-service-percentage-field')), '5');
+    await tester.ensureVisible(find.byKey(const Key('session-discount-amount-field')));
+    await tester.enterText(find.byKey(const Key('session-discount-amount-field')), '1000');
+    await tester.ensureVisible(find.byKey(const Key('create-session-button')));
+    await tester.tap(find.byKey(const Key('create-session-button')));
+    await tester.pumpAndSettle();
+
+    final created = repository.sessions.single;
+    expect(created.taxBasisPoints, 1000);
+    expect(created.serviceBasisPoints, 500);
+    expect(created.discountAmount, 1000);
+    expect(created.grandTotalAmount, 114000);
+  });
+
+  testWidgets('status pembayaran peserta tersimpan dan memperbarui ringkasan', (tester) async {
+    const session = BillSession(
+      id: 'payment-status',
+      title: 'Makan Bersama',
+      hostName: 'Sari',
+      grandTotalAmount: 100,
+      participantCount: 1,
+      participants: [
+        BillParticipant(id: 'participant-1', name: 'Siti'),
+      ],
+    );
+    final repository = FakeBillSessionRepository(sessions: const [session]);
+    await tester.pumpWidget(
+      wrap(const SessionDetailScreen(session: session), repository),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Lunas: 0 • Belum lunas: 1'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('payment-status-participant-1')));
+    await tester.tap(find.byKey(const Key('payment-status-participant-1')));
+    await tester.pumpAndSettle();
+
+    expect(repository.sessions.single.participants.single.status, PaymentStatus.paid);
+    expect(find.text('Lunas: 1 • Belum lunas: 0'), findsOneWidget);
+    expect(find.text('PAID'), findsOneWidget);
+
+    final savedSession = repository.sessions.single;
+    await tester.pumpWidget(
+      wrap(SessionDetailScreen(session: savedSession), repository),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('PAID'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('payment-status-participant-1')));
+    await tester.tap(find.byKey(const Key('payment-status-participant-1')));
+    await tester.pumpAndSettle();
+    expect(repository.sessions.single.participants.single.status, PaymentStatus.unpaid);
+    expect(find.text('UNPAID'), findsOneWidget);
+  });
+
   testWidgets('menampilkan loading submit dan mencegah double tap', (tester) async {
     final completer = Completer<BillSession>();
     final repository = FakeBillSessionRepository(submitCompleter: completer);
@@ -309,6 +403,24 @@ void main() {
     final created = await repoFirstRun.createSession(
       title: 'Nasi Padang Berkah',
       hostName: 'Ahmad',
+      participants: const [
+        BillParticipant(
+          id: 'participant-1',
+          name: 'Siti',
+          status: PaymentStatus.paid,
+        ),
+      ],
+      items: const [
+        BillItem(
+          id: 'item-1',
+          name: 'Makanan',
+          price: 100000,
+          quantity: 1,
+        ),
+      ],
+      taxBasisPoints: 1000,
+      serviceBasisPoints: 500,
+      discountAmount: 1000,
     );
     expect(created.title, 'Nasi Padang Berkah');
 
@@ -326,10 +438,63 @@ void main() {
     final persistentSession = reloadedSessions.firstWhere((s) => s.id == created.id);
     expect(persistentSession.title, 'Nasi Padang Berkah VIP');
     expect(persistentSession.hostName, 'Ahmad Fauzi');
+    expect(persistentSession.participants.single.status, PaymentStatus.paid);
+    expect(persistentSession.grandTotalAmount, 114000);
+    expect(persistentSession.taxBasisPoints, 1000);
+    expect(persistentSession.serviceBasisPoints, 500);
+    expect(persistentSession.discountAmount, 1000);
 
     // Uji penghapusan data
     await repoSecondRun.deleteSession(created.id);
     final afterDelete = await repoSecondRun.fetchSessions();
     expect(afterDelete.any((s) => s.id == created.id), false);
+  });
+
+  test('Local session storage is isolated per user and can be cleared', () async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = await SharedPreferences.getInstance();
+    final firstUser = LocalBillSessionRepository.forUser(
+      preferences: storage,
+      userId: 'user-1',
+    );
+    final secondUser = LocalBillSessionRepository.forUser(
+      preferences: storage,
+      userId: 'user-2',
+    );
+
+    await firstUser.createSession(title: 'Private session', hostName: 'Host');
+
+    expect((await firstUser.fetchSessions()).map((session) => session.title), ['Private session']);
+    expect(await secondUser.fetchSessions(), isEmpty);
+
+    await firstUser.clearUserData();
+    expect(await firstUser.fetchSessions(), isEmpty);
+  });
+
+  test('Legacy sessions migrate only to the default user scope', () async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = await SharedPreferences.getInstance();
+    const legacySession = BillSession(
+      id: 'legacy',
+      title: 'Legacy session',
+      hostName: 'Host',
+      grandTotalAmount: 100,
+      participantCount: 1,
+    );
+    await storage.setString(
+      LocalBillSessionRepository.storageKey,
+      jsonEncode([legacySession.toJson()]),
+    );
+
+    final otherUser = LocalBillSessionRepository.forUser(
+      preferences: storage,
+      userId: 'user-2',
+    );
+    expect(await otherUser.fetchSessions(), isEmpty);
+    expect(storage.getString(LocalBillSessionRepository.storageKey), isNotNull);
+
+    final defaultUser = LocalBillSessionRepository(storage);
+    expect((await defaultUser.fetchSessions()).single.id, 'legacy');
+    expect(storage.getString(LocalBillSessionRepository.storageKey), isNull);
   });
 }

@@ -1,18 +1,44 @@
+enum PaymentStatus { unpaid, pending, paid }
+
 class BillParticipant {
   const BillParticipant({
     required this.id,
     required this.name,
+    this.status = PaymentStatus.pending,
   });
 
   final String id;
   final String name;
+  final PaymentStatus status;
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name};
+  BillParticipant copyWith({
+    String? id,
+    String? name,
+    PaymentStatus? status,
+  }) {
+    return BillParticipant(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      status: status ?? this.status,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'status': status.name,
+      };
 
   factory BillParticipant.fromJson(Map<String, dynamic> json) {
+    final statusValue = json['status'];
+    final statusName = statusValue is String ? statusValue.toLowerCase() : null;
     return BillParticipant(
       id: json['id'] as String? ?? json['name'] as String? ?? '',
       name: json['name'] as String? ?? '',
+      status: PaymentStatus.values.firstWhere(
+        (status) => status.name == statusName,
+        orElse: () => PaymentStatus.pending,
+      ),
     );
   }
 }

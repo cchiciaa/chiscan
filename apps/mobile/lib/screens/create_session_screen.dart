@@ -24,6 +24,9 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
   late final TextEditingController _itemNameController;
   late final TextEditingController _itemPriceController;
   late final TextEditingController _itemQuantityController;
+  late final TextEditingController _taxController;
+  late final TextEditingController _serviceController;
+  late final TextEditingController _discountController;
   late List<BillItem> _items;
 
   @override
@@ -40,6 +43,15 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
     _itemNameController = TextEditingController();
     _itemPriceController = TextEditingController();
     _itemQuantityController = TextEditingController(text: '1');
+    _taxController = TextEditingController(
+      text: ((widget.sessionToEdit?.taxBasisPoints ?? 0) / 100).toString(),
+    );
+    _serviceController = TextEditingController(
+      text: ((widget.sessionToEdit?.serviceBasisPoints ?? 0) / 100).toString(),
+    );
+    _discountController = TextEditingController(
+      text: (widget.sessionToEdit?.discountAmount ?? 0).toString(),
+    );
     _items = List<BillItem>.from(widget.sessionToEdit?.items ?? const []);
   }
 
@@ -51,7 +63,22 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
     _itemNameController.dispose();
     _itemPriceController.dispose();
     _itemQuantityController.dispose();
+    _taxController.dispose();
+    _serviceController.dispose();
+    _discountController.dispose();
     super.dispose();
+  }
+
+  int _readBasisPoints(TextEditingController controller) {
+    final percentage = double.tryParse(controller.text.trim().replaceAll(',', '.')) ?? 0;
+    return (percentage * 100).round();
+  }
+
+  int get _maximumDiscount {
+    final subtotal = _items.fold<int>(0, (sum, item) => sum + item.totalPrice);
+    final tax = subtotal * _readBasisPoints(_taxController) ~/ 10000;
+    final service = subtotal * _readBasisPoints(_serviceController) ~/ 10000;
+    return subtotal + tax + service;
   }
 
   void _addItem() {
@@ -86,12 +113,23 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
         .where((name) => name.isNotEmpty)
         .toSet()
         .toList();
+    final existingParticipants = {
+      for (final participant in widget.sessionToEdit?.participants ?? const <BillParticipant>[])
+        participant.name: participant,
+    };
     if (!names.contains(_hostController.text.trim()) && _hostController.text.trim().isNotEmpty) {
       names.insert(0, _hostController.text.trim());
     }
     final participants = List<BillParticipant>.generate(
       names.length,
-      (index) => BillParticipant(id: 'p-$index', name: names[index]),
+      (index) {
+        final existing = existingParticipants[names[index]];
+        return BillParticipant(
+          id: existing?.id ?? 'p-$index',
+          name: names[index],
+          status: existing?.status ?? PaymentStatus.pending,
+        );
+      },
     );
     final success = await ref.read(createSessionProvider.notifier).submit(
           title: _titleController.text,
@@ -99,6 +137,9 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
           id: widget.sessionToEdit?.id,
           participants: participants,
           items: _items,
+          taxBasisPoints: _readBasisPoints(_taxController),
+          serviceBasisPoints: _readBasisPoints(_serviceController),
+          discountAmount: int.parse(_discountController.text.trim()),
         );
     if (success && mounted) {
       UiFeedback.showSuccess(
@@ -206,6 +247,7 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
                   Text('Item Pesanan', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
                   TextField(
+                    key: const Key('item-name-field'),
                     controller: _itemNameController,
                     decoration: const InputDecoration(
                       labelText: 'Nama item',
@@ -217,6 +259,7 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
                     children: [
                       Expanded(
                         child: TextField(
+                          key: const Key('item-price-field'),
                           controller: _itemPriceController,
                           keyboardType: TextInputType.number,
                           decoration: const InputDecoration(
@@ -229,6 +272,7 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
                       SizedBox(
                         width: 110,
                         child: TextField(
+                          key: const Key('item-quantity-field'),
                           controller: _itemQuantityController,
                           keyboardType: TextInputType.number,
                           decoration: const InputDecoration(
@@ -241,6 +285,7 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
+                    key: const Key('add-item-button'),
                     onPressed: _addItem,
                     icon: const Icon(Icons.add),
                     label: const Text('Tambah Item'),
@@ -262,6 +307,45 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
                       ),
                     ),
                   ],
+                  const SizedBox(height: 18),
+                  TextFormField(
+                    key: const Key('session-tax-percentage-field'),
+                    controller: _taxController,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Pajak (%)',
+                      hintText: 'Contoh: 11',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: validateBillPercentage,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    key: const Key('session-service-percentage-field'),
+                    controller: _serviceController,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Biaya layanan (%)',
+                      hintText: 'Contoh: 5',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: validateBillPercentage,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    key: const Key('session-discount-amount-field'),
+                    controller: _discountController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Diskon (Rp)',
+                      hintText: 'Contoh: 10000',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (value) => validateBillDiscountAmount(
+                      value,
+                      maximum: _maximumDiscount,
+                    ),
+                  ),
                   if (submitError != null) ...[
                     const SizedBox(height: 16),
                     Container(

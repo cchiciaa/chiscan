@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/bill_session.dart';
+import '../models/user_profile.dart';
 import '../services/bill_session_api_client.dart';
 
 abstract interface class BillSessionRepository {
@@ -10,6 +11,9 @@ abstract interface class BillSessionRepository {
     required String hostName,
     List<BillParticipant>? participants,
     List<BillItem>? items,
+    int taxBasisPoints = 0,
+    int serviceBasisPoints = 0,
+    int discountAmount = 0,
   });
   Future<BillSession> updateSession({
     required String id,
@@ -17,15 +21,28 @@ abstract interface class BillSessionRepository {
     required String hostName,
     List<BillParticipant>? participants,
     List<BillItem>? items,
+    int? taxBasisPoints,
+    int? serviceBasisPoints,
+    int? discountAmount,
   });
   Future<void> deleteSession(String id);
 }
 
 class LocalBillSessionRepository implements BillSessionRepository {
-  LocalBillSessionRepository([SharedPreferences? preferences]) : _preferences = preferences;
+  LocalBillSessionRepository([SharedPreferences? preferences])
+      : this._(preferences, UserProfile.defaultUserId);
+
+  LocalBillSessionRepository.forUser({
+    SharedPreferences? preferences,
+    required String userId,
+  }) : this._(preferences, userId);
+
+  LocalBillSessionRepository._(this._preferences, this._userId);
 
   static const String storageKey = 'chiscan_bill_sessions';
   SharedPreferences? _preferences;
+  final String _userId;
+  String get _userStorageKey => '${storageKey}_$_userId';
 
   Future<SharedPreferences> get _storage async =>
       _preferences ??= await SharedPreferences.getInstance();
@@ -33,7 +50,14 @@ class LocalBillSessionRepository implements BillSessionRepository {
   @override
   Future<List<BillSession>> fetchSessions() async {
     final prefs = await _storage;
-    final jsonString = prefs.getString(storageKey);
+    var jsonString = prefs.getString(_userStorageKey);
+    if (jsonString == null && _userId == UserProfile.defaultUserId) {
+      jsonString = prefs.getString(storageKey);
+      if (jsonString != null) {
+        await prefs.setString(_userStorageKey, jsonString);
+        await prefs.remove(storageKey);
+      }
+    }
     if (jsonString == null) {
       await _saveSessions(prefs, const []);
       return const [];
@@ -48,19 +72,27 @@ class LocalBillSessionRepository implements BillSessionRepository {
     }
   }
 
+  Future<void> clearUserData() async {
+    final prefs = await _storage;
+    await prefs.remove(_userStorageKey);
+  }
+
   @override
   Future<BillSession> createSession({
     required String title,
     required String hostName,
     List<BillParticipant>? participants,
     List<BillItem>? items,
+    int taxBasisPoints = 0,
+    int serviceBasisPoints = 0,
+    int discountAmount = 0,
   }) async {
     final prefs = await _storage;
     final sessions = (await fetchSessions()).toList();
     final savedParticipants = participants ?? const [];
     final savedItems = items ?? const [];
     final subtotal = savedItems.fold<int>(0, (sum, item) => sum + item.totalPrice);
-    final newSession = BillSession(
+    final newSession = _withCalculatedTotal(BillSession(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       title: title,
       hostName: hostName,
@@ -68,7 +100,10 @@ class LocalBillSessionRepository implements BillSessionRepository {
       participantCount: savedParticipants.length,
       participants: savedParticipants,
       items: savedItems,
-    );
+      taxBasisPoints: taxBasisPoints,
+      serviceBasisPoints: serviceBasisPoints,
+      discountAmount: discountAmount,
+    ));
     sessions.insert(0, newSession);
     await _saveSessions(prefs, sessions);
     return newSession;
@@ -81,6 +116,9 @@ class LocalBillSessionRepository implements BillSessionRepository {
     required String hostName,
     List<BillParticipant>? participants,
     List<BillItem>? items,
+    int? taxBasisPoints,
+    int? serviceBasisPoints,
+    int? discountAmount,
   }) async {
     final prefs = await _storage;
     final sessions = (await fetchSessions()).toList();
@@ -90,16 +128,18 @@ class LocalBillSessionRepository implements BillSessionRepository {
     }
     final savedParticipants = participants ?? sessions[index].participants;
     final savedItems = items ?? sessions[index].items;
-    final updated = sessions[index].copyWith(
-      title: title,
-      hostName: hostName,
-      participants: savedParticipants,
-      items: savedItems,
-      participantCount: savedParticipants.length,
-      grandTotalAmount: savedItems.fold<int>(
-        0,
-        (sum, item) => sum + item.totalPrice,
+    final updated = _withCalculatedTotal(
+      sessions[index].copyWith(
+        title: title,
+        hostName: hostName,
+        participants: savedParticipants,
+        items: savedItems,
+        participantCount: savedParticipants.length,
+        taxBasisPoints: taxBasisPoints,
+        serviceBasisPoints: serviceBasisPoints,
+        discountAmount: discountAmount,
       ),
+      preserveStoredTotalWhenEmpty: items == null && savedItems.isEmpty,
     );
     sessions[index] = updated;
     await _saveSessions(prefs, sessions);
@@ -116,8 +156,21 @@ class LocalBillSessionRepository implements BillSessionRepository {
 
   Future<void> _saveSessions(SharedPreferences prefs, List<BillSession> sessions) async {
     final raw = jsonEncode(sessions.map((s) => s.toJson()).toList());
-    await prefs.setString(storageKey, raw);
+    await prefs.setString(_userStorageKey, raw);
   }
+}
+
+BillSession _withCalculatedTotal(
+  BillSession session, {
+  bool preserveStoredTotalWhenEmpty = false,
+}) {
+  if (preserveStoredTotalWhenEmpty && session.items.isEmpty) return session;
+  final subtotal = session.subtotalAmount;
+  final total = subtotal +
+      (subtotal * session.taxBasisPoints ~/ 10000) +
+      (subtotal * session.serviceBasisPoints ~/ 10000) -
+      session.discountAmount;
+  return session.copyWith(grandTotalAmount: total);
 }
 
 class InMemoryBillSessionRepository implements BillSessionRepository {
@@ -135,11 +188,14 @@ class InMemoryBillSessionRepository implements BillSessionRepository {
     required String hostName,
     List<BillParticipant>? participants,
     List<BillItem>? items,
+    int taxBasisPoints = 0,
+    int serviceBasisPoints = 0,
+    int discountAmount = 0,
   }) async {
     final savedParticipants = participants ?? const [];
     final savedItems = items ?? const [];
     final subtotal = savedItems.fold<int>(0, (sum, item) => sum + item.totalPrice);
-    final session = BillSession(
+    final session = _withCalculatedTotal(BillSession(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       title: title,
       hostName: hostName,
@@ -147,7 +203,10 @@ class InMemoryBillSessionRepository implements BillSessionRepository {
       participantCount: savedParticipants.length,
       participants: savedParticipants,
       items: savedItems,
-    );
+      taxBasisPoints: taxBasisPoints,
+      serviceBasisPoints: serviceBasisPoints,
+      discountAmount: discountAmount,
+    ));
     _sessions.insert(0, session);
     return session;
   }
@@ -159,21 +218,26 @@ class InMemoryBillSessionRepository implements BillSessionRepository {
     required String hostName,
     List<BillParticipant>? participants,
     List<BillItem>? items,
+    int? taxBasisPoints,
+    int? serviceBasisPoints,
+    int? discountAmount,
   }) async {
     final index = _sessions.indexWhere((s) => s.id == id);
     if (index == -1) throw Exception('Sesi tidak ditemukan.');
     final savedParticipants = participants ?? _sessions[index].participants;
     final savedItems = items ?? _sessions[index].items;
-    final updated = _sessions[index].copyWith(
-      title: title,
-      hostName: hostName,
-      participants: savedParticipants,
-      items: savedItems,
-      participantCount: savedParticipants.length,
-      grandTotalAmount: savedItems.fold<int>(
-        0,
-        (sum, item) => sum + item.totalPrice,
+    final updated = _withCalculatedTotal(
+      _sessions[index].copyWith(
+        title: title,
+        hostName: hostName,
+        participants: savedParticipants,
+        items: savedItems,
+        participantCount: savedParticipants.length,
+        taxBasisPoints: taxBasisPoints,
+        serviceBasisPoints: serviceBasisPoints,
+        discountAmount: discountAmount,
       ),
+      preserveStoredTotalWhenEmpty: items == null && savedItems.isEmpty,
     );
     _sessions[index] = updated;
     return updated;
@@ -200,12 +264,18 @@ class ApiBillSessionRepository implements BillSessionRepository {
     required String hostName,
     List<BillParticipant>? participants,
     List<BillItem>? items,
+    int taxBasisPoints = 0,
+    int serviceBasisPoints = 0,
+    int discountAmount = 0,
   }) =>
       _apiClient.createSession(
         title: title,
         hostName: hostName,
         participants: participants,
         items: items,
+        taxBasisPoints: taxBasisPoints,
+        serviceBasisPoints: serviceBasisPoints,
+        discountAmount: discountAmount,
       );
 
   @override
@@ -215,6 +285,9 @@ class ApiBillSessionRepository implements BillSessionRepository {
     required String hostName,
     List<BillParticipant>? participants,
     List<BillItem>? items,
+    int? taxBasisPoints,
+    int? serviceBasisPoints,
+    int? discountAmount,
   }) =>
       _apiClient.updateSession(
         id: id,
@@ -222,6 +295,9 @@ class ApiBillSessionRepository implements BillSessionRepository {
         hostName: hostName,
         participants: participants,
         items: items,
+        taxBasisPoints: taxBasisPoints,
+        serviceBasisPoints: serviceBasisPoints,
+        discountAmount: discountAmount,
       );
 
   @override

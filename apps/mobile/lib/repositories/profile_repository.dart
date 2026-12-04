@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../config/api_config.dart';
 import '../models/user_profile.dart';
 import '../services/bill_session_api_client.dart';
 
@@ -14,17 +15,23 @@ class ApiProfileRepository implements ProfileRepository {
   ApiProfileRepository({
     http.Client? client,
     String? baseUrl,
+    Duration? timeout,
   })  : _client = client ?? http.Client(),
-        baseUrl = baseUrl ?? 'http://localhost:3000/api';
+        baseUrl = baseUrl ?? ApiConfig.baseUrl,
+        _timeout = timeout ?? ApiConfig.requestTimeout;
 
   final http.Client _client;
   final String baseUrl;
+  final Duration _timeout;
 
   @override
   Future<UserProfile> fetchProfile() async {
-    final response = await _client.get(
-      Uri.parse('$baseUrl/profile'),
-      headers: {'Accept': 'application/json'},
+    final response = await withApiTimeout(
+      _client.get(
+        Uri.parse('$baseUrl/profile'),
+        headers: {'Accept': 'application/json'},
+      ),
+      _timeout,
     );
 
     return _processResponse(response, 'Gagal memuat profil dari server');
@@ -32,13 +39,16 @@ class ApiProfileRepository implements ProfileRepository {
 
   @override
   Future<UserProfile> updateProfile(UserProfile profile) async {
-    final response = await _client.put(
-      Uri.parse('$baseUrl/profile'),
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-      body: jsonEncode(profile.toJson()),
+    final response = await withApiTimeout(
+      _client.put(
+        Uri.parse('$baseUrl/profile'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: jsonEncode(profile.toJson()),
+      ),
+      _timeout,
     );
 
     return _processResponse(response, 'Gagal memperbarui profil di server');
@@ -72,10 +82,20 @@ class ApiProfileRepository implements ProfileRepository {
 
 /// Implementasi Local Repository via SharedPreferences untuk offline persistence
 class LocalProfileRepository implements ProfileRepository {
-  LocalProfileRepository([SharedPreferences? preferences]) : _preferences = preferences;
+  LocalProfileRepository([SharedPreferences? preferences])
+      : this._(preferences, UserProfile.defaultUserId);
+
+  LocalProfileRepository.forUser({
+    SharedPreferences? preferences,
+    required String userId,
+  }) : this._(preferences, userId);
+
+  LocalProfileRepository._(this._preferences, this._userId);
 
   static const String storageKey = 'chiscan_user_profile';
   SharedPreferences? _preferences;
+  final String _userId;
+  String get _userStorageKey => '${storageKey}_$_userId';
 
   Future<SharedPreferences> get _storage async =>
       _preferences ??= await SharedPreferences.getInstance();
@@ -83,7 +103,14 @@ class LocalProfileRepository implements ProfileRepository {
   @override
   Future<UserProfile> fetchProfile() async {
     final prefs = await _storage;
-    final jsonString = prefs.getString(storageKey);
+    var jsonString = prefs.getString(_userStorageKey);
+    if (jsonString == null && _userId == UserProfile.defaultUserId) {
+      jsonString = prefs.getString(storageKey);
+      if (jsonString != null) {
+        await prefs.setString(_userStorageKey, jsonString);
+        await prefs.remove(storageKey);
+      }
+    }
     if (jsonString == null) {
       await updateProfile(UserProfile.defaultProfile);
       return UserProfile.defaultProfile;
@@ -96,10 +123,15 @@ class LocalProfileRepository implements ProfileRepository {
     }
   }
 
+  Future<void> clearUserData() async {
+    final prefs = await _storage;
+    await prefs.remove(_userStorageKey);
+  }
+
   @override
   Future<UserProfile> updateProfile(UserProfile profile) async {
     final prefs = await _storage;
-    await prefs.setString(storageKey, jsonEncode(profile.toJson()));
+    await prefs.setString(_userStorageKey, jsonEncode(profile.toJson()));
     return profile;
   }
 }
