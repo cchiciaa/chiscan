@@ -16,10 +16,11 @@ flutter run
 ```
 
 Tanpa backend, aplikasi menggunakan repository lokal berbasis
-`shared_preferences`. Integrasi API menggunakan base URL default
-`http://localhost:3000/api`; ubah melalui
-`--dart-define=API_BASE_URL=https://api.example.com/api`. Request API memiliki
-timeout agar kegagalan koneksi tidak membuat layar menunggu tanpa batas.
+`shared_preferences`. Untuk memakai backend, jalankan dengan
+`--dart-define=API_BASE_URL=https://api.example.com/api`; adanya nilai ini
+mengaktifkan repository API. Base URL default client API adalah
+`http://localhost:3000/api`. Request API memiliki timeout agar kegagalan
+koneksi tidak membuat layar menunggu tanpa batas.
 Android hanya mengizinkan HTTP cleartext pada build debug; release harus
 menggunakan HTTPS.
 

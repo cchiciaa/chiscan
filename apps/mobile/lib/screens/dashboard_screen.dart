@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/bill_session.dart';
 import '../providers/bill_session_provider.dart';
+import '../utils/ui_feedback.dart';
 import '../widgets/adaptive_container.dart';
 import 'create_session_screen.dart';
 import 'profile_screen.dart';
@@ -17,7 +18,7 @@ class DashboardScreen extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Sesi?'),
-        content: Text('Hapus sesi "${session.title}" dari penyimpanan lokal?'),
+        content: Text('Hapus sesi "${session.title}"?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -33,30 +34,16 @@ class DashboardScreen extends ConsumerWidget {
     );
 
     if (confirmed == true && context.mounted) {
-      final messenger = ScaffoldMessenger.of(context);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
-              const SizedBox(width: 12),
-              Text('Menghapus sesi "${session.title}"...'),
-            ],
-          ),
-          duration: const Duration(milliseconds: 700),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-
-      final success = await ref.read(billSessionsProvider.notifier).deleteSession(session.id);
-      if (success && context.mounted) {
-        messenger.hideCurrentSnackBar();
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text('Sesi "${session.title}" berhasil dihapus.'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+      UiFeedback.showLoading(context, 'Menghapus sesi "${session.title}"...');
+      final success =
+          await ref.read(billSessionsProvider.notifier).deleteSession(session.id);
+      if (!context.mounted) return;
+      if (success) {
+        UiFeedback.showSuccess(
+            context, 'Sesi "${session.title}" berhasil dihapus.');
+      } else {
+        UiFeedback.showError(
+            context, 'Gagal menghapus sesi "${session.title}".');
       }
     }
   }
@@ -106,7 +93,7 @@ class DashboardScreen extends ConsumerWidget {
                 children: [
                   CircularProgressIndicator(),
                   SizedBox(height: 16),
-                  Text('Memuat sesi tagihan dari backend...', style: TextStyle(color: Colors.grey)),
+                  Text('Memuat sesi tagihan...', style: TextStyle(color: Colors.grey)),
                 ],
               ),
             ),
@@ -196,13 +183,9 @@ Silakan transfer ke rekening host.
 ''';
                                       Clipboard.setData(ClipboardData(text: reminder));
                                       if (context.mounted) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          SnackBar(
-                                            content: Text(
-                                              'Pengingat "${session.title}" disalin. Tempelkan ke aplikasi pesan.',
-                                            ),
-                                            behavior: SnackBarBehavior.floating,
-                                          ),
+                                        UiFeedback.showSuccess(
+                                          context,
+                                          'Pengingat "${session.title}" disalin. Tempelkan ke aplikasi pesan.',
                                         );
                                       }
                                     },

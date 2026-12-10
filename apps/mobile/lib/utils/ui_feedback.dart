@@ -6,43 +6,49 @@ class UiFeedback {
   UiFeedback._();
 
   static void showSuccess(BuildContext context, String message, {Key? key}) {
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        key: key,
-        content: Row(
-          children: [
-            const Icon(Icons.check_circle_outline, color: Colors.white, size: 20),
-            const SizedBox(width: 8),
-            Expanded(child: Text(message)),
-          ],
-        ),
-        behavior: SnackBarBehavior.floating,
-      ),
+    _showSnackBar(
+      context,
+      message,
+      key: key,
+      leading:
+          const Icon(Icons.check_circle_outline, color: Colors.white, size: 20),
     );
   }
 
   static void showError(BuildContext context, String message, {Key? key}) {
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        key: key,
-        content: Row(
-          children: [
-            const Icon(Icons.error_outline, color: Colors.white, size: 20),
-            const SizedBox(width: 8),
-            Expanded(child: Text(message)),
-          ],
-        ),
-        backgroundColor: Theme.of(context).colorScheme.error,
-        behavior: SnackBarBehavior.floating,
-      ),
+    _showSnackBar(
+      context,
+      message,
+      key: key,
+      leading: const Icon(Icons.error_outline, color: Colors.white, size: 20),
+      backgroundColor: Theme.of(context).colorScheme.error,
     );
   }
 
   static void showLoading(BuildContext context, String message, {Key? key}) {
+    _showSnackBar(
+      context,
+      message,
+      key: key,
+      leading: const SizedBox(
+        width: 16,
+        height: 16,
+        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+      ),
+      spacing: 12,
+      duration: const Duration(milliseconds: 1000),
+    );
+  }
+
+  static void _showSnackBar(
+    BuildContext context,
+    String message, {
+    required Widget leading,
+    Key? key,
+    Color? backgroundColor,
+    double spacing = 8,
+    Duration duration = const Duration(seconds: 4),
+  }) {
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
@@ -50,16 +56,13 @@ class UiFeedback {
         key: key,
         content: Row(
           children: [
-            const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-            ),
-            const SizedBox(width: 12),
+            leading,
+            SizedBox(width: spacing),
             Expanded(child: Text(message)),
           ],
         ),
-        duration: const Duration(milliseconds: 1000),
+        backgroundColor: backgroundColor,
+        duration: duration,
         behavior: SnackBarBehavior.floating,
       ),
     );

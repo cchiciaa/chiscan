@@ -146,11 +146,25 @@ class BillSession {
   int get subtotalAmount =>
       items.fold<int>(0, (sum, item) => sum + item.totalPrice);
 
+  static int computeGrandTotal({
+    required int subtotal,
+    int taxBasisPoints = 0,
+    int serviceBasisPoints = 0,
+    int discountAmount = 0,
+  }) {
+    final tax = subtotal * taxBasisPoints ~/ 10000;
+    final service = subtotal * serviceBasisPoints ~/ 10000;
+    return subtotal + tax + service - discountAmount;
+  }
+
   int get calculatedGrandTotal {
     if (items.isEmpty) return grandTotalAmount;
-    final tax = subtotalAmount * taxBasisPoints ~/ 10000;
-    final service = subtotalAmount * serviceBasisPoints ~/ 10000;
-    return subtotalAmount + tax + service - discountAmount;
+    return computeGrandTotal(
+      subtotal: subtotalAmount,
+      taxBasisPoints: taxBasisPoints,
+      serviceBasisPoints: serviceBasisPoints,
+      discountAmount: discountAmount,
+    );
   }
 
   List<BillShare> calculateShares() {
@@ -256,10 +270,12 @@ class BillSession {
     final discountAmount = (json['discountAmount'] as num?)?.toInt() ?? 0;
     final calculatedTotal = subtotal == 0
         ? storedTotal
-        : subtotal +
-            (subtotal * taxBasisPoints ~/ 10000) +
-            (subtotal * serviceBasisPoints ~/ 10000) -
-            discountAmount;
+        : computeGrandTotal(
+            subtotal: subtotal,
+            taxBasisPoints: taxBasisPoints,
+            serviceBasisPoints: serviceBasisPoints,
+            discountAmount: discountAmount,
+          );
     return BillSession(
       id: json['id'] as String,
       title: json['title'] as String,

@@ -1,6 +1,8 @@
 import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/api_config.dart';
 import '../models/bill_session.dart';
 import '../repositories/bill_session_repository.dart';
 import '../services/bill_session_api_client.dart';
@@ -10,15 +12,20 @@ final billSessionApiClientProvider = Provider<BillSessionApiClient>(
 );
 
 final billSessionRepositoryProvider = Provider<BillSessionRepository>(
-  (ref) => ApiBillSessionRepository(apiClient: ref.watch(billSessionApiClientProvider)),
+  (ref) => ApiConfig.useApi
+      ? ApiBillSessionRepository(
+          apiClient: ref.watch(billSessionApiClientProvider))
+      : LocalBillSessionRepository(),
 );
 
-final billSessionsProvider = AsyncNotifierProvider<BillSessionsNotifier, List<BillSession>>(
+final billSessionsProvider =
+    AsyncNotifierProvider<BillSessionsNotifier, List<BillSession>>(
   BillSessionsNotifier.new,
 );
 
 class BillSessionsNotifier extends AsyncNotifier<List<BillSession>> {
-  BillSessionRepository get _repository => ref.read(billSessionRepositoryProvider);
+  BillSessionRepository get _repository =>
+      ref.read(billSessionRepositoryProvider);
 
   @override
   Future<List<BillSession>> build() => _repository.fetchSessions();
@@ -41,12 +48,14 @@ class BillSessionsNotifier extends AsyncNotifier<List<BillSession>> {
   }
 }
 
-final createSessionProvider = AsyncNotifierProvider<CreateSessionNotifier, void>(
+final createSessionProvider =
+    AsyncNotifierProvider<CreateSessionNotifier, void>(
   CreateSessionNotifier.new,
 );
 
 class CreateSessionNotifier extends AsyncNotifier<void> {
-  BillSessionRepository get _repository => ref.read(billSessionRepositoryProvider);
+  BillSessionRepository get _repository =>
+      ref.read(billSessionRepositoryProvider);
 
   @override
   FutureOr<void> build() {}

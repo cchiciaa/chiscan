@@ -13,7 +13,8 @@ class CreateSessionScreen extends ConsumerStatefulWidget {
   final BillSession? sessionToEdit;
 
   @override
-  ConsumerState<CreateSessionScreen> createState() => _CreateSessionScreenState();
+  ConsumerState<CreateSessionScreen> createState() =>
+      _CreateSessionScreenState();
 }
 
 class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
@@ -28,12 +29,15 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
   late final TextEditingController _serviceController;
   late final TextEditingController _discountController;
   late List<BillItem> _items;
+  bool _hasSubmitted = false;
 
   @override
   void initState() {
     super.initState();
-    _titleController = TextEditingController(text: widget.sessionToEdit?.title ?? '');
-    _hostController = TextEditingController(text: widget.sessionToEdit?.hostName ?? '');
+    _titleController =
+        TextEditingController(text: widget.sessionToEdit?.title ?? '');
+    _hostController =
+        TextEditingController(text: widget.sessionToEdit?.hostName ?? '');
     _participantsController = TextEditingController(
       text: widget.sessionToEdit?.participants
               .map((participant) => participant.name)
@@ -70,15 +74,18 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
   }
 
   int _readBasisPoints(TextEditingController controller) {
-    final percentage = double.tryParse(controller.text.trim().replaceAll(',', '.')) ?? 0;
+    final percentage =
+        double.tryParse(controller.text.trim().replaceAll(',', '.')) ?? 0;
     return (percentage * 100).round();
   }
 
   int get _maximumDiscount {
     final subtotal = _items.fold<int>(0, (sum, item) => sum + item.totalPrice);
-    final tax = subtotal * _readBasisPoints(_taxController) ~/ 10000;
-    final service = subtotal * _readBasisPoints(_serviceController) ~/ 10000;
-    return subtotal + tax + service;
+    return BillSession.computeGrandTotal(
+      subtotal: subtotal,
+      taxBasisPoints: _readBasisPoints(_taxController),
+      serviceBasisPoints: _readBasisPoints(_serviceController),
+    );
   }
 
   void _addItem() {
@@ -86,7 +93,8 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
     final price = int.tryParse(_itemPriceController.text.trim()) ?? 0;
     final quantity = int.tryParse(_itemQuantityController.text.trim()) ?? 0;
     if (name.isEmpty || price <= 0 || quantity <= 0) {
-      UiFeedback.showError(context, 'Nama item, harga, dan jumlah harus valid.');
+      UiFeedback.showError(
+          context, 'Nama item, harga, dan jumlah harus valid.');
       return;
     }
     setState(() {
@@ -114,23 +122,39 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
         .toSet()
         .toList();
     final existingParticipants = {
-      for (final participant in widget.sessionToEdit?.participants ?? const <BillParticipant>[])
+      for (final participant
+          in widget.sessionToEdit?.participants ?? const <BillParticipant>[])
         participant.name: participant,
     };
-    if (!names.contains(_hostController.text.trim()) && _hostController.text.trim().isNotEmpty) {
+    if (!names.contains(_hostController.text.trim()) &&
+        _hostController.text.trim().isNotEmpty) {
       names.insert(0, _hostController.text.trim());
     }
+    final usedIds = <String>{
+      for (final participant in existingParticipants.values) participant.id,
+    };
+    var nextGeneratedIndex = 0;
+    String nextUniqueId() {
+      while (usedIds.contains('p-$nextGeneratedIndex')) {
+        nextGeneratedIndex++;
+      }
+      final generated = 'p-$nextGeneratedIndex';
+      usedIds.add(generated);
+      return generated;
+    }
+
     final participants = List<BillParticipant>.generate(
       names.length,
       (index) {
         final existing = existingParticipants[names[index]];
         return BillParticipant(
-          id: existing?.id ?? 'p-$index',
+          id: existing?.id ?? nextUniqueId(),
           name: names[index],
           status: existing?.status ?? PaymentStatus.pending,
         );
       },
     );
+    setState(() => _hasSubmitted = true);
     final success = await ref.read(createSessionProvider.notifier).submit(
           title: _titleController.text,
           hostName: _hostController.text,
@@ -139,7 +163,7 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
           items: _items,
           taxBasisPoints: _readBasisPoints(_taxController),
           serviceBasisPoints: _readBasisPoints(_serviceController),
-          discountAmount: int.parse(_discountController.text.trim()),
+          discountAmount: int.tryParse(_discountController.text.trim()) ?? 0,
         );
     if (success && mounted) {
       UiFeedback.showSuccess(
@@ -159,7 +183,8 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
     final isEditing = widget.sessionToEdit != null;
 
     return Scaffold(
-      appBar: AppBar(title: Text(isEditing ? 'Ubah Sesi Tagihan' : 'Buat Sesi Baru')),
+      appBar: AppBar(
+          title: Text(isEditing ? 'Ubah Sesi Tagihan' : 'Buat Sesi Baru')),
       body: SafeArea(
         child: GestureDetector(
           onTap: () => FocusScope.of(context).unfocus(),
@@ -169,8 +194,10 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
             child: Form(
               key: _formKey,
               child: ListView(
-                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
                 children: [
                   Semantics(
                     label: 'Input data dilakukan secara manual',
@@ -178,7 +205,8 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
                       child: ListTile(
                         leading: Icon(Icons.edit_outlined),
                         title: Text('Input manual'),
-                        subtitle: Text('Scan kamera dan GPS belum diaktifkan; nama, peserta, dan item harus dimasukkan manual.'),
+                        subtitle: Text(
+                            'Scan kamera dan GPS belum diaktifkan; nama, peserta, dan item harus dimasukkan manual.'),
                       ),
                     ),
                   ),
@@ -195,7 +223,9 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
                       prefixIcon: Icon(Icons.place_outlined),
                       border: OutlineInputBorder(),
                     ),
-                    validator: (value) => validateBillSession(title: value ?? '', hostName: 'valid').titleError,
+                    validator: (value) => validateBillSession(
+                            title: value ?? '', hostName: 'valid')
+                        .titleError,
                   ),
                   const SizedBox(height: 18),
                   TextFormField(
@@ -207,30 +237,14 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
                     decoration: const InputDecoration(
                       labelText: 'Nama host',
                       hintText: 'Misal: Nadia, Budi, Ahmad',
-                      helperText: 'Nama orang yang menalangi atau bertanggung jawab',
+                      helperText:
+                          'Nama orang yang menalangi atau bertanggung jawab',
                       prefixIcon: Icon(Icons.person_outline),
                       border: OutlineInputBorder(),
                     ),
-                    validator: (value) => validateBillSession(title: 'valid', hostName: value ?? '').hostNameError,
-                  ),
-                  const SizedBox(height: 18),
-                  Semantics(
-                    button: true,
-                    label: isEditing ? 'Perbarui sesi tagihan' : 'Simpan sesi tagihan',
-                    child: SizedBox(
-                      height: 48,
-                      child: FilledButton(
-                        key: const Key('create-session-button'),
-                        onPressed: submitting ? null : _submit,
-                        child: submitting
-                            ? const SizedBox(
-                                height: 20,
-                                width: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                              )
-                            : Text(isEditing ? 'Perbarui Sesi' : 'Simpan Sesi'),
-                      ),
-                    ),
+                    validator: (value) => validateBillSession(
+                            title: 'valid', hostName: value ?? '')
+                        .hostNameError,
                   ),
                   const SizedBox(height: 18),
                   TextFormField(
@@ -244,7 +258,8 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
                     ),
                   ),
                   const SizedBox(height: 18),
-                  Text('Item Pesanan', style: Theme.of(context).textTheme.titleMedium),
+                  Text('Item Pesanan',
+                      style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
                   TextField(
                     key: const Key('item-name-field'),
@@ -301,7 +316,9 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
                           tooltip: 'Hapus item',
                           icon: const Icon(Icons.delete_outline),
                           onPressed: () => setState(
-                            () => _items = _items.where((current) => current.id != item.id).toList(),
+                            () => _items = _items
+                                .where((current) => current.id != item.id)
+                                .toList(),
                           ),
                         ),
                       ),
@@ -311,7 +328,8 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
                   TextFormField(
                     key: const Key('session-tax-percentage-field'),
                     controller: _taxController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
                     decoration: const InputDecoration(
                       labelText: 'Pajak (%)',
                       hintText: 'Contoh: 11',
@@ -323,7 +341,8 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
                   TextFormField(
                     key: const Key('session-service-percentage-field'),
                     controller: _serviceController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
                     decoration: const InputDecoration(
                       labelText: 'Biaya layanan (%)',
                       hintText: 'Contoh: 5',
@@ -346,7 +365,29 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
                       maximum: _maximumDiscount,
                     ),
                   ),
-                  if (submitError != null) ...[
+                  const SizedBox(height: 18),
+                  Semantics(
+                    button: true,
+                    label: isEditing
+                        ? 'Perbarui sesi tagihan'
+                        : 'Simpan sesi tagihan',
+                    child: SizedBox(
+                      height: 48,
+                      child: FilledButton(
+                        key: const Key('create-session-button'),
+                        onPressed: submitting ? null : _submit,
+                        child: submitting
+                            ? const SizedBox(
+                                height: 20,
+                                width: 20,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Colors.white),
+                              )
+                            : Text(isEditing ? 'Perbarui Sesi' : 'Simpan Sesi'),
+                      ),
+                    ),
+                  ),
+                  if (_hasSubmitted && submitError != null) ...[
                     const SizedBox(height: 16),
                     Container(
                       padding: const EdgeInsets.all(12),
@@ -356,13 +397,19 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error, size: 20),
+                          Icon(Icons.error_outline,
+                              color: Theme.of(context).colorScheme.error,
+                              size: 20),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              isEditing ? 'Sesi gagal diperbarui. Coba lagi.' : 'Sesi gagal dibuat. Coba lagi.',
+                              isEditing
+                                  ? 'Sesi gagal diperbarui. Coba lagi.'
+                                  : 'Sesi gagal dibuat. Coba lagi.',
                               style: TextStyle(
-                                color: Theme.of(context).colorScheme.onErrorContainer,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onErrorContainer,
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -375,7 +422,7 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
                     const SizedBox(height: 12),
                     const Center(
                       child: Text(
-                        'Menyimpan data ke backend, mohon tunggu...',
+                        'Menyimpan data sesi, mohon tunggu...',
                         style: TextStyle(fontSize: 12, color: Colors.grey),
                       ),
                     ),

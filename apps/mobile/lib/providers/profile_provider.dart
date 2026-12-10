@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/api_config.dart';
 import '../models/user_profile.dart';
 import '../repositories/profile_repository.dart';
 
 final profileRepositoryProvider = Provider<ProfileRepository>(
-  (ref) => ApiProfileRepository(),
+  (ref) => ApiConfig.useApi ? ApiProfileRepository() : LocalProfileRepository(),
 );
 
 final profileProvider = AsyncNotifierProvider<ProfileNotifier, UserProfile>(

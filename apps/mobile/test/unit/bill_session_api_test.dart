@@ -16,7 +16,8 @@ void main() {
     });
 
     test('request timeout is surfaced as ApiException', () async {
-      final mockClient = MockClient((request) => Completer<http.Response>().future);
+      final mockClient =
+          MockClient((request) => Completer<http.Response>().future);
       final apiClient = BillSessionApiClient(
         client: mockClient,
         timeout: const Duration(milliseconds: 20),
@@ -25,12 +26,15 @@ void main() {
       expect(
         () => apiClient.getSessions(),
         throwsA(
-          isA<ApiException>().having((error) => error.message, 'message', 'Request timed out.'),
+          isA<ApiException>().having(
+              (error) => error.message, 'message', 'Request timed out.'),
         ),
       );
     });
 
-    test('1. Model Valid - berhasil mem-parsing JSON valid ke instance BillSession', () {
+    test(
+        '1. Model Valid - berhasil mem-parsing JSON valid ke instance BillSession',
+        () {
       final validJson = {
         'id': 'session-101',
         'title': 'Makan Siang Bareng',
@@ -70,7 +74,9 @@ void main() {
       expect(legacy.status, PaymentStatus.pending);
     });
 
-    test('2. Model Invalid - melempar FormatException jika field wajib tidak ada atau tipe data salah', () {
+    test(
+        '2. Model Invalid - melempar FormatException jika field wajib tidak ada atau tipe data salah',
+        () {
       final invalidJsonMissingFields = {
         'grandTotalAmount': 50000,
         // missing 'id', 'title', 'hostName'
@@ -93,7 +99,9 @@ void main() {
       );
     });
 
-    test('3. API Sukses - mengembalikan daftar BillSession saat HTTP 200 OK dengan data valid', () async {
+    test(
+        '3. API Sukses - mengembalikan daftar BillSession saat HTTP 200 OK dengan data valid',
+        () async {
       final mockClient = MockClient((request) async {
         expect(request.url.path, '/api/sessions');
         expect(request.method, 'GET');
@@ -119,7 +127,8 @@ void main() {
         );
       });
 
-      final apiClient = BillSessionApiClient(client: mockClient, baseUrl: 'http://example.com/api');
+      final apiClient = BillSessionApiClient(
+          client: mockClient, baseUrl: 'http://example.com/api');
       final repository = ApiBillSessionRepository(apiClient: apiClient);
 
       final sessions = await repository.fetchSessions();
@@ -134,7 +143,9 @@ void main() {
       expect(sessions[1].grandTotalAmount, 240000);
     });
 
-    test('4. Data Kosong - mengembalikan List kosong saat HTTP 200 OK dengan array kosong []', () async {
+    test(
+        '4. Data Kosong - mengembalikan List kosong saat HTTP 200 OK dengan array kosong []',
+        () async {
       final mockClient = MockClient((request) async {
         expect(request.url.path, '/api/sessions');
         return http.Response(
@@ -144,7 +155,8 @@ void main() {
         );
       });
 
-      final apiClient = BillSessionApiClient(client: mockClient, baseUrl: 'http://example.com/api');
+      final apiClient = BillSessionApiClient(
+          client: mockClient, baseUrl: 'http://example.com/api');
       final repository = ApiBillSessionRepository(apiClient: apiClient);
 
       final sessions = await repository.fetchSessions();
@@ -153,7 +165,9 @@ void main() {
       expect(sessions.length, 0);
     });
 
-    test('5. HTTP Gagal - melempar ApiException saat server merespon dengan status code 500', () async {
+    test(
+        '5. HTTP Gagal - melempar ApiException saat server merespon dengan status code 500',
+        () async {
       final mockClient = MockClient((request) async {
         return http.Response(
           jsonEncode({'error': 'Internal Server Error'}),
@@ -162,7 +176,8 @@ void main() {
         );
       });
 
-      final apiClient = BillSessionApiClient(client: mockClient, baseUrl: 'http://example.com/api');
+      final apiClient = BillSessionApiClient(
+          client: mockClient, baseUrl: 'http://example.com/api');
       final repository = ApiBillSessionRepository(apiClient: apiClient);
 
       expect(
@@ -173,7 +188,9 @@ void main() {
       );
     });
 
-    test('6. JSON Rusak - melempar ApiException saat response body bukan JSON yang valid', () async {
+    test(
+        '6. JSON Rusak - melempar ApiException saat response body bukan JSON yang valid',
+        () async {
       final mockClient = MockClient((request) async {
         return http.Response(
           '{"invalid_json: true, missing_bracket',
@@ -182,7 +199,8 @@ void main() {
         );
       });
 
-      final apiClient = BillSessionApiClient(client: mockClient, baseUrl: 'http://example.com/api');
+      final apiClient = BillSessionApiClient(
+          client: mockClient, baseUrl: 'http://example.com/api');
       final repository = ApiBillSessionRepository(apiClient: apiClient);
 
       expect(
@@ -197,13 +215,18 @@ void main() {
       );
     });
 
-    test('7. Penyimpanan ke Backend (POST API) - berhasil menyimpan data sesi baru ke server', () async {
+    test(
+        '7. Penyimpanan ke Backend (POST API) - berhasil menyimpan data sesi baru ke server',
+        () async {
       final mockClient = MockClient((request) async {
         expect(request.method, 'POST');
         expect(request.url.path, '/api/sessions');
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         expect(body['title'], 'Nasi Goreng Spesial');
         expect(body['hostName'], 'Eko');
+        expect(body['taxBasisPoints'], 1100);
+        expect(body['serviceBasisPoints'], 500);
+        expect(body['discountAmount'], 1000);
 
         return http.Response(
           jsonEncode({
@@ -218,17 +241,78 @@ void main() {
         );
       });
 
-      final apiClient = BillSessionApiClient(client: mockClient, baseUrl: 'http://example.com/api');
+      final apiClient = BillSessionApiClient(
+          client: mockClient, baseUrl: 'http://example.com/api');
       final repository = ApiBillSessionRepository(apiClient: apiClient);
 
       final created = await repository.createSession(
         title: 'Nasi Goreng Spesial',
         hostName: 'Eko',
+        taxBasisPoints: 1100,
+        serviceBasisPoints: 500,
+        discountAmount: 1000,
       );
 
       expect(created.id, 'api-created-99');
       expect(created.title, 'Nasi Goreng Spesial');
       expect(created.hostName, 'Eko');
+    });
+
+    test('API PUT menyimpan perubahan pajak, biaya layanan, dan diskon',
+        () async {
+      final mockClient = MockClient((request) async {
+        expect(request.method, 'PUT');
+        expect(request.url.path, '/api/sessions/api-created-99');
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['taxBasisPoints'], 1200);
+        expect(body['serviceBasisPoints'], 300);
+        expect(body['discountAmount'], 5000);
+
+        return http.Response(
+          jsonEncode({
+            'id': 'api-created-99',
+            'title': 'Nasi Goreng Spesial',
+            'hostName': 'Eko',
+            'grandTotalAmount': 0,
+            'participantCount': 0,
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+
+      final apiClient = BillSessionApiClient(
+          client: mockClient, baseUrl: 'http://example.com/api');
+      final repository = ApiBillSessionRepository(apiClient: apiClient);
+
+      await repository.updateSession(
+        id: 'api-created-99',
+        title: 'Nasi Goreng Spesial',
+        hostName: 'Eko',
+        taxBasisPoints: 1200,
+        serviceBasisPoints: 300,
+        discountAmount: 5000,
+      );
+    });
+
+    test('API POST melempar ApiException jika respons bukan JSON objek',
+        () async {
+      final mockClient = MockClient((request) async {
+        return http.Response(
+          '[]',
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+
+      final apiClient = BillSessionApiClient(
+          client: mockClient, baseUrl: 'http://example.com/api');
+      final repository = ApiBillSessionRepository(apiClient: apiClient);
+
+      expect(
+        () => repository.createSession(title: 'Test', hostName: 'Host'),
+        throwsA(isA<ApiException>()),
+      );
     });
   });
 }

@@ -209,7 +209,8 @@ void main() {
   });
 
   testWidgets('menampilkan empty state', (tester) async {
-    await tester.pumpWidget(wrap(const DashboardScreen(), FakeBillSessionRepository()));
+    await tester
+        .pumpWidget(wrap(const DashboardScreen(), FakeBillSessionRepository()));
     await tester.pumpAndSettle();
     expect(find.text('Belum ada sesi tagihan.'), findsOneWidget);
   });
@@ -235,19 +236,28 @@ void main() {
   });
 
   testWidgets('menampilkan validasi input form', (tester) async {
-    await tester.pumpWidget(wrap(const CreateSessionScreen(), FakeBillSessionRepository()));
+    await tester.pumpWidget(
+        wrap(const CreateSessionScreen(), FakeBillSessionRepository()));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('create-session-button')));
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('create-session-button')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.byKey(const Key('create-session-button')));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, 2000));
     await tester.pumpAndSettle();
     expect(find.text('Nama sesi wajib diisi.'), findsOneWidget);
     expect(find.text('Nama host wajib diisi.'), findsOneWidget);
   });
 
-  testWidgets('form menyimpan pajak, biaya layanan, dan diskon pada total sesi', (tester) async {
+  testWidgets('form menyimpan pajak, biaya layanan, dan diskon pada total sesi',
+      (tester) async {
     final repository = FakeBillSessionRepository();
     await tester.pumpWidget(wrap(const CreateSessionScreen(), repository));
-    await tester.enterText(find.byKey(const Key('session-title-field')), 'Makan Bersama');
+    await tester.enterText(
+        find.byKey(const Key('session-title-field')), 'Makan Bersama');
     await tester.enterText(find.byKey(const Key('host-name-field')), 'Sari');
     await tester.ensureVisible(find.byKey(const Key('item-name-field')));
     await tester.enterText(find.byKey(const Key('item-name-field')), 'Makanan');
@@ -255,12 +265,18 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('add-item-button')));
     await tester.tap(find.byKey(const Key('add-item-button')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('session-tax-percentage-field')));
-    await tester.enterText(find.byKey(const Key('session-tax-percentage-field')), '10');
-    await tester.ensureVisible(find.byKey(const Key('session-service-percentage-field')));
-    await tester.enterText(find.byKey(const Key('session-service-percentage-field')), '5');
-    await tester.ensureVisible(find.byKey(const Key('session-discount-amount-field')));
-    await tester.enterText(find.byKey(const Key('session-discount-amount-field')), '1000');
+    await tester
+        .ensureVisible(find.byKey(const Key('session-tax-percentage-field')));
+    await tester.enterText(
+        find.byKey(const Key('session-tax-percentage-field')), '10');
+    await tester.ensureVisible(
+        find.byKey(const Key('session-service-percentage-field')));
+    await tester.enterText(
+        find.byKey(const Key('session-service-percentage-field')), '5');
+    await tester
+        .ensureVisible(find.byKey(const Key('session-discount-amount-field')));
+    await tester.enterText(
+        find.byKey(const Key('session-discount-amount-field')), '1000');
     await tester.ensureVisible(find.byKey(const Key('create-session-button')));
     await tester.tap(find.byKey(const Key('create-session-button')));
     await tester.pumpAndSettle();
@@ -272,7 +288,8 @@ void main() {
     expect(created.grandTotalAmount, 114000);
   });
 
-  testWidgets('status pembayaran peserta tersimpan dan memperbarui ringkasan', (tester) async {
+  testWidgets('status pembayaran peserta tersimpan dan memperbarui ringkasan',
+      (tester) async {
     const session = BillSession(
       id: 'payment-status',
       title: 'Makan Bersama',
@@ -290,11 +307,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Lunas: 0 • Belum lunas: 1'), findsOneWidget);
-    await tester.ensureVisible(find.byKey(const Key('payment-status-participant-1')));
+    await tester
+        .ensureVisible(find.byKey(const Key('payment-status-participant-1')));
     await tester.tap(find.byKey(const Key('payment-status-participant-1')));
     await tester.pumpAndSettle();
 
-    expect(repository.sessions.single.participants.single.status, PaymentStatus.paid);
+    expect(repository.sessions.single.participants.single.status,
+        PaymentStatus.paid);
     expect(find.text('Lunas: 1 • Belum lunas: 0'), findsOneWidget);
     expect(find.text('PAID'), findsOneWidget);
 
@@ -305,20 +324,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('PAID'), findsOneWidget);
 
-    await tester.ensureVisible(find.byKey(const Key('payment-status-participant-1')));
+    await tester
+        .ensureVisible(find.byKey(const Key('payment-status-participant-1')));
     await tester.tap(find.byKey(const Key('payment-status-participant-1')));
     await tester.pumpAndSettle();
-    expect(repository.sessions.single.participants.single.status, PaymentStatus.unpaid);
+    expect(repository.sessions.single.participants.single.status,
+        PaymentStatus.unpaid);
     expect(find.text('UNPAID'), findsOneWidget);
   });
 
-  testWidgets('menampilkan loading submit dan mencegah double tap', (tester) async {
+  testWidgets('menampilkan loading submit dan mencegah double tap',
+      (tester) async {
     final completer = Completer<BillSession>();
     final repository = FakeBillSessionRepository(submitCompleter: completer);
     await tester.pumpWidget(wrap(const CreateSessionScreen(), repository));
-    await tester.enterText(find.byKey(const Key('session-title-field')), 'Makan Bersama');
+    await tester.enterText(
+        find.byKey(const Key('session-title-field')), 'Makan Bersama');
     await tester.enterText(find.byKey(const Key('host-name-field')), 'Sari');
-    await tester.ensureVisible(find.byKey(const Key('create-session-button')));
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('create-session-button')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.byKey(const Key('create-session-button')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('create-session-button')));
@@ -355,8 +382,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Ubah Sesi Tagihan'), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('session-title-field')), 'Makan Siang Baru');
-    await tester.ensureVisible(find.byKey(const Key('create-session-button')));
+    await tester.enterText(
+        find.byKey(const Key('session-title-field')), 'Makan Siang Baru');
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('create-session-button')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.byKey(const Key('create-session-button')));
     await tester.pumpAndSettle();
 
@@ -364,7 +396,50 @@ void main() {
     expect(find.text('Makan Siang Baru'), findsOneWidget);
   });
 
-  testWidgets('CRUD Delete - menghapus sesi dengan konfirmasi dialog', (tester) async {
+  testWidgets('CRUD Update - ID peserta baru tidak bentrok dengan peserta lama',
+      (tester) async {
+    final repository = FakeBillSessionRepository(
+      sessions: [
+        const BillSession(
+          id: '1',
+          title: 'Makan Siang',
+          hostName: 'Budi',
+          grandTotalAmount: 50000,
+          participantCount: 1,
+          participants: [
+            BillParticipant(id: 'p-0', name: 'Siti', status: PaymentStatus.paid),
+          ],
+        ),
+      ],
+    );
+    await tester.pumpWidget(wrap(const DashboardScreen(), repository));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('edit-session-1')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('session-participants-field')),
+      'Budi, Siti',
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('create-session-button')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const Key('create-session-button')));
+    await tester.pumpAndSettle();
+
+    final participants = repository.sessions.single.participants;
+    expect(participants.map((p) => p.id).toSet().length, 2);
+    expect(
+      participants.firstWhere((p) => p.name == 'Siti').status,
+      PaymentStatus.paid,
+    );
+  });
+
+  testWidgets('CRUD Delete - menghapus sesi dengan konfirmasi dialog',
+      (tester) async {
     final repository = FakeBillSessionRepository(
       sessions: [
         const BillSession(
@@ -392,7 +467,9 @@ void main() {
     expect(find.text('Belum ada sesi tagihan.'), findsOneWidget);
   });
 
-  test('Persistence Test - data tersimpan di SharedPreferences dan bertahan setelah restart', () async {
+  test(
+      'Persistence Test - data tersimpan di SharedPreferences dan bertahan setelah restart',
+      () async {
     SharedPreferences.setMockInitialValues({});
     final storage = await SharedPreferences.getInstance();
 
@@ -435,7 +512,8 @@ void main() {
     final repoSecondRun = LocalBillSessionRepository(storage);
     final reloadedSessions = await repoSecondRun.fetchSessions();
 
-    final persistentSession = reloadedSessions.firstWhere((s) => s.id == created.id);
+    final persistentSession =
+        reloadedSessions.firstWhere((s) => s.id == created.id);
     expect(persistentSession.title, 'Nasi Padang Berkah VIP');
     expect(persistentSession.hostName, 'Ahmad Fauzi');
     expect(persistentSession.participants.single.status, PaymentStatus.paid);
@@ -450,7 +528,8 @@ void main() {
     expect(afterDelete.any((s) => s.id == created.id), false);
   });
 
-  test('Local session storage is isolated per user and can be cleared', () async {
+  test('Local session storage is isolated per user and can be cleared',
+      () async {
     SharedPreferences.setMockInitialValues({});
     final storage = await SharedPreferences.getInstance();
     final firstUser = LocalBillSessionRepository.forUser(
@@ -464,7 +543,8 @@ void main() {
 
     await firstUser.createSession(title: 'Private session', hostName: 'Host');
 
-    expect((await firstUser.fetchSessions()).map((session) => session.title), ['Private session']);
+    expect((await firstUser.fetchSessions()).map((session) => session.title),
+        ['Private session']);
     expect(await secondUser.fetchSessions(), isEmpty);
 
     await firstUser.clearUserData();

@@ -31,6 +31,11 @@ class BillSessionApiClient {
         baseUrl = baseUrl ?? ApiConfig.baseUrl,
         _timeout = timeout ?? ApiConfig.requestTimeout;
 
+  static const Map<String, String> _jsonHeaders = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+  };
+
   final http.Client _client;
   final String baseUrl;
   final Duration _timeout;
@@ -54,9 +59,11 @@ class BillSessionApiClient {
             .map((item) => BillSession.fromJson(item as Map<String, dynamic>))
             .toList();
       } on FormatException catch (e) {
-        throw ApiException('JSON rusak atau format tidak valid: ${e.message}', response.statusCode);
+        throw ApiException('JSON rusak atau format tidak valid: ${e.message}',
+            response.statusCode);
       } catch (e) {
-        throw ApiException('Terjadi kesalahan pengolahan data: $e', response.statusCode);
+        throw ApiException(
+            'Terjadi kesalahan pengolahan data: $e', response.statusCode);
       }
     } else {
       throw ApiException(
@@ -71,37 +78,30 @@ class BillSessionApiClient {
     required String hostName,
     List<BillParticipant>? participants,
     List<BillItem>? items,
+    int taxBasisPoints = 0,
+    int serviceBasisPoints = 0,
+    int discountAmount = 0,
   }) async {
     final response = await withApiTimeout(
       _client.post(
         Uri.parse('$baseUrl/sessions'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
+        headers: _jsonHeaders,
         body: jsonEncode({
           'title': title,
           'hostName': hostName,
-          'participants': participants?.map((participant) => participant.toJson()).toList(),
+          'participants':
+              participants?.map((participant) => participant.toJson()).toList(),
           'items': items?.map((item) => item.toJson()).toList(),
+          'taxBasisPoints': taxBasisPoints,
+          'serviceBasisPoints': serviceBasisPoints,
+          'discountAmount': discountAmount,
         }),
       ),
       _timeout,
     );
 
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      try {
-        final dynamic decoded = jsonDecode(response.body);
-        return BillSession.fromJson(decoded as Map<String, dynamic>);
-      } on FormatException catch (e) {
-        throw ApiException('Format response server rusak: ${e.message}', response.statusCode);
-      }
-    } else {
-      throw ApiException(
-        'Gagal membuat sesi di server (${response.statusCode})',
-        response.statusCode,
-      );
-    }
+    return _parseSingleSessionResponse(
+        response, 'Gagal membuat sesi di server');
   }
 
   Future<BillSession> updateSession({
@@ -110,37 +110,56 @@ class BillSessionApiClient {
     required String hostName,
     List<BillParticipant>? participants,
     List<BillItem>? items,
+    int? taxBasisPoints,
+    int? serviceBasisPoints,
+    int? discountAmount,
   }) async {
+    final body = <String, dynamic>{
+      'title': title,
+      'hostName': hostName,
+      'participants':
+          participants?.map((participant) => participant.toJson()).toList(),
+      'items': items?.map((item) => item.toJson()).toList(),
+      if (taxBasisPoints != null) 'taxBasisPoints': taxBasisPoints,
+      if (serviceBasisPoints != null) 'serviceBasisPoints': serviceBasisPoints,
+      if (discountAmount != null) 'discountAmount': discountAmount,
+    };
     final response = await withApiTimeout(
       _client.put(
         Uri.parse('$baseUrl/sessions/$id'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: jsonEncode({
-          'title': title,
-          'hostName': hostName,
-          'participants': participants?.map((participant) => participant.toJson()).toList(),
-          'items': items?.map((item) => item.toJson()).toList(),
-        }),
+        headers: _jsonHeaders,
+        body: jsonEncode(body),
       ),
       _timeout,
     );
 
+    return _parseSingleSessionResponse(
+        response, 'Gagal memperbarui sesi di server');
+  }
+
+  BillSession _parseSingleSessionResponse(
+    http.Response response,
+    String defaultErrorMessage,
+  ) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       try {
         final dynamic decoded = jsonDecode(response.body);
-        return BillSession.fromJson(decoded as Map<String, dynamic>);
+        if (decoded is! Map<String, dynamic>) {
+          throw const FormatException('Format response bukan JSON objek.');
+        }
+        return BillSession.fromJson(decoded);
       } on FormatException catch (e) {
-        throw ApiException('Format response server rusak: ${e.message}', response.statusCode);
+        throw ApiException(
+            'Format response server rusak: ${e.message}', response.statusCode);
+      } catch (e) {
+        throw ApiException(
+            'Terjadi kesalahan pengolahan data: $e', response.statusCode);
       }
-    } else {
-      throw ApiException(
-        'Gagal memperbarui sesi di server (${response.statusCode})',
-        response.statusCode,
-      );
     }
+    throw ApiException(
+      '$defaultErrorMessage (${response.statusCode})',
+      response.statusCode,
+    );
   }
 
   Future<void> deleteSession(String id) async {

@@ -72,11 +72,9 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
   Future<void> _sendNotification() async {
     await Clipboard.setData(ClipboardData(text: _buildReminderText()));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Pengingat tagihan berhasil disalin. Tempelkan ke WhatsApp atau aplikasi pesan.'),
-        behavior: SnackBarBehavior.floating,
-      ),
+    UiFeedback.showSuccess(
+      context,
+      'Pengingat tagihan berhasil disalin. Tempelkan ke WhatsApp atau aplikasi pesan.',
     );
   }
 
@@ -86,8 +84,8 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
         ? 'Peserta: belum ada data'
         : shares.map((share) => '- ${share.participant.name}: Rp ${share.amount}').join('\n');
     return '''
-🧾 *Ringkasan Tagihan: ${widget.session.title}*
-Host: ${widget.session.hostName}
+🧾 *Ringkasan Tagihan: ${_session.title}*
+Host: ${_session.hostName}
 Total: Rp $_grandTotal
 $breakdown
 
@@ -97,18 +95,7 @@ Silakan transfer ke rekening host. Terima kasih!
 
   void _copySummary() {
     Clipboard.setData(ClipboardData(text: _buildReminderText()));
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Row(
-          children: [
-            Icon(Icons.assignment_turned_in, color: Colors.white, size: 20),
-            SizedBox(width: 8),
-            Expanded(child: Text('Ringkasan tagihan disalin ke clipboard!')),
-          ],
-        ),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    UiFeedback.showSuccess(context, 'Ringkasan tagihan disalin ke clipboard!');
   }
 
   @override

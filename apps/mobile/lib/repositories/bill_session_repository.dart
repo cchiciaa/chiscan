@@ -91,19 +91,15 @@ class LocalBillSessionRepository implements BillSessionRepository {
     final sessions = (await fetchSessions()).toList();
     final savedParticipants = participants ?? const [];
     final savedItems = items ?? const [];
-    final subtotal = savedItems.fold<int>(0, (sum, item) => sum + item.totalPrice);
-    final newSession = _withCalculatedTotal(BillSession(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+    final newSession = _buildNewSession(
       title: title,
       hostName: hostName,
-      grandTotalAmount: subtotal,
-      participantCount: savedParticipants.length,
       participants: savedParticipants,
       items: savedItems,
       taxBasisPoints: taxBasisPoints,
       serviceBasisPoints: serviceBasisPoints,
       discountAmount: discountAmount,
-    ));
+    );
     sessions.insert(0, newSession);
     await _saveSessions(prefs, sessions);
     return newSession;
@@ -126,20 +122,15 @@ class LocalBillSessionRepository implements BillSessionRepository {
     if (index == -1) {
       throw Exception('Sesi tidak ditemukan.');
     }
-    final savedParticipants = participants ?? sessions[index].participants;
-    final savedItems = items ?? sessions[index].items;
-    final updated = _withCalculatedTotal(
-      sessions[index].copyWith(
-        title: title,
-        hostName: hostName,
-        participants: savedParticipants,
-        items: savedItems,
-        participantCount: savedParticipants.length,
-        taxBasisPoints: taxBasisPoints,
-        serviceBasisPoints: serviceBasisPoints,
-        discountAmount: discountAmount,
-      ),
-      preserveStoredTotalWhenEmpty: items == null && savedItems.isEmpty,
+    final updated = _applySessionUpdate(
+      sessions[index],
+      title: title,
+      hostName: hostName,
+      participants: participants,
+      items: items,
+      taxBasisPoints: taxBasisPoints,
+      serviceBasisPoints: serviceBasisPoints,
+      discountAmount: discountAmount,
     );
     sessions[index] = updated;
     await _saveSessions(prefs, sessions);
@@ -160,17 +151,72 @@ class LocalBillSessionRepository implements BillSessionRepository {
   }
 }
 
+BillSession _buildNewSession({
+  required String title,
+  required String hostName,
+  List<BillParticipant> participants = const [],
+  List<BillItem> items = const [],
+  int taxBasisPoints = 0,
+  int serviceBasisPoints = 0,
+  int discountAmount = 0,
+}) {
+  final subtotal = items.fold<int>(0, (sum, item) => sum + item.totalPrice);
+  return _withCalculatedTotal(
+    BillSession(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      title: title,
+      hostName: hostName,
+      grandTotalAmount: subtotal,
+      participantCount: participants.length,
+      participants: participants,
+      items: items,
+      taxBasisPoints: taxBasisPoints,
+      serviceBasisPoints: serviceBasisPoints,
+      discountAmount: discountAmount,
+    ),
+  );
+}
+
+BillSession _applySessionUpdate(
+  BillSession current, {
+  required String title,
+  required String hostName,
+  List<BillParticipant>? participants,
+  List<BillItem>? items,
+  int? taxBasisPoints,
+  int? serviceBasisPoints,
+  int? discountAmount,
+}) {
+  final savedParticipants = participants ?? current.participants;
+  final savedItems = items ?? current.items;
+  return _withCalculatedTotal(
+    current.copyWith(
+      title: title,
+      hostName: hostName,
+      participants: savedParticipants,
+      items: savedItems,
+      participantCount: savedParticipants.length,
+      taxBasisPoints: taxBasisPoints,
+      serviceBasisPoints: serviceBasisPoints,
+      discountAmount: discountAmount,
+    ),
+    preserveStoredTotalWhenEmpty: items == null && savedItems.isEmpty,
+  );
+}
+
 BillSession _withCalculatedTotal(
   BillSession session, {
   bool preserveStoredTotalWhenEmpty = false,
 }) {
   if (preserveStoredTotalWhenEmpty && session.items.isEmpty) return session;
-  final subtotal = session.subtotalAmount;
-  final total = subtotal +
-      (subtotal * session.taxBasisPoints ~/ 10000) +
-      (subtotal * session.serviceBasisPoints ~/ 10000) -
-      session.discountAmount;
-  return session.copyWith(grandTotalAmount: total);
+  return session.copyWith(
+    grandTotalAmount: BillSession.computeGrandTotal(
+      subtotal: session.subtotalAmount,
+      taxBasisPoints: session.taxBasisPoints,
+      serviceBasisPoints: session.serviceBasisPoints,
+      discountAmount: session.discountAmount,
+    ),
+  );
 }
 
 class InMemoryBillSessionRepository implements BillSessionRepository {
@@ -192,21 +238,15 @@ class InMemoryBillSessionRepository implements BillSessionRepository {
     int serviceBasisPoints = 0,
     int discountAmount = 0,
   }) async {
-    final savedParticipants = participants ?? const [];
-    final savedItems = items ?? const [];
-    final subtotal = savedItems.fold<int>(0, (sum, item) => sum + item.totalPrice);
-    final session = _withCalculatedTotal(BillSession(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+    final session = _buildNewSession(
       title: title,
       hostName: hostName,
-      grandTotalAmount: subtotal,
-      participantCount: savedParticipants.length,
-      participants: savedParticipants,
-      items: savedItems,
+      participants: participants ?? const [],
+      items: items ?? const [],
       taxBasisPoints: taxBasisPoints,
       serviceBasisPoints: serviceBasisPoints,
       discountAmount: discountAmount,
-    ));
+    );
     _sessions.insert(0, session);
     return session;
   }
@@ -224,20 +264,15 @@ class InMemoryBillSessionRepository implements BillSessionRepository {
   }) async {
     final index = _sessions.indexWhere((s) => s.id == id);
     if (index == -1) throw Exception('Sesi tidak ditemukan.');
-    final savedParticipants = participants ?? _sessions[index].participants;
-    final savedItems = items ?? _sessions[index].items;
-    final updated = _withCalculatedTotal(
-      _sessions[index].copyWith(
-        title: title,
-        hostName: hostName,
-        participants: savedParticipants,
-        items: savedItems,
-        participantCount: savedParticipants.length,
-        taxBasisPoints: taxBasisPoints,
-        serviceBasisPoints: serviceBasisPoints,
-        discountAmount: discountAmount,
-      ),
-      preserveStoredTotalWhenEmpty: items == null && savedItems.isEmpty,
+    final updated = _applySessionUpdate(
+      _sessions[index],
+      title: title,
+      hostName: hostName,
+      participants: participants,
+      items: items,
+      taxBasisPoints: taxBasisPoints,
+      serviceBasisPoints: serviceBasisPoints,
+      discountAmount: discountAmount,
     );
     _sessions[index] = updated;
     return updated;

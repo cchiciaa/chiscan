@@ -2,30 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chiscan_mobile/models/bill_session.dart';
-import 'package:chiscan_mobile/providers/advanced_features_provider.dart';
-import 'package:chiscan_mobile/providers/bill_session_provider.dart';
-import 'package:chiscan_mobile/repositories/bill_session_repository.dart';
 import 'package:chiscan_mobile/screens/create_session_screen.dart';
 import 'package:chiscan_mobile/screens/session_detail_screen.dart';
-import 'package:chiscan_mobile/services/camera_scan_service.dart';
-import 'package:chiscan_mobile/services/location_service.dart';
-import 'package:chiscan_mobile/services/notification_service.dart';
 
 void main() {
-  Widget buildTestApp({
-    required Widget child,
-    BillSessionRepository? repository,
-    CameraScanService? cameraService,
-    LocationService? locationService,
-    NotificationService? notificationService,
-  }) {
+  Widget buildTestApp({required Widget child}) {
     return ProviderScope(
-      overrides: [
-        if (repository != null) billSessionRepositoryProvider.overrideWithValue(repository),
-        if (cameraService != null) cameraScanServiceProvider.overrideWithValue(cameraService),
-        if (locationService != null) locationServiceProvider.overrideWithValue(locationService),
-        if (notificationService != null) notificationServiceProvider.overrideWithValue(notificationService),
-      ],
       child: MaterialApp(home: child),
     );
   }

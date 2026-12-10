@@ -3,8 +3,9 @@
 ## Tujuan
 
 ChiScan adalah aplikasi Flutter berbahasa Indonesia untuk membuat sesi split bill,
-mengelola participant, menyimpan sesi secara lokal, dan menyiapkan integrasi REST API.
-Mata uang yang didukung adalah Rupiah (IDR).
+mengelola participant, item pesanan, pajak, biaya layanan, diskon, serta profil
+pembayar utama secara lokal maupun melalui integrasi REST API. Mata uang yang
+didukung adalah Rupiah (IDR).
 
 ## Struktur Proyek
 
@@ -13,43 +14,64 @@ apps/mobile/
 ├── lib/
 │   ├── main.dart
 │   ├── app.dart
+│   ├── config/
+│   │   └── api_config.dart
 │   ├── models/
-│   │   └── bill_session.dart
+│   │   ├── bill_session.dart
+│   │   └── user_profile.dart
 │   ├── providers/
+│   │   ├── advanced_features_provider.dart
 │   │   ├── bill_session_provider.dart
-│   │   └── advanced_features_provider.dart
+│   │   └── profile_provider.dart
 │   ├── repositories/
-│   │   └── bill_session_repository.dart
+│   │   ├── bill_session_repository.dart
+│   │   └── profile_repository.dart
 │   ├── routes/
 │   │   └── app_routes.dart
 │   ├── screens/
 │   │   ├── dashboard_screen.dart
 │   │   ├── create_session_screen.dart
-│   │   └── session_detail_screen.dart
+│   │   ├── session_detail_screen.dart
+│   │   └── profile_screen.dart
 │   ├── services/
+│   │   ├── app_logger.dart
 │   │   ├── bill_session_api_client.dart
 │   │   ├── camera_scan_service.dart
 │   │   ├── location_service.dart
 │   │   └── notification_service.dart
-│   └── validators/
-│       └── bill_session_validator.dart
+│   ├── utils/
+│   │   └── ui_feedback.dart
+│   ├── validators/
+│   │   ├── bill_session_validator.dart
+│   │   └── profile_validator.dart
+│   └── widgets/
+│       ├── adaptive_container.dart
+│       └── profile_form.dart
 └── test/
     ├── unit/
-    └── widget/
+    ├── widget/
+    └── widget_test.dart
 ```
 
 ## Pembagian Tanggung Jawab
 
 - **Screen** merender UI, menerima input, dan memicu aksi pengguna.
+- **Widget** menyediakan komponen UI reusable seperti `AdaptiveContainer` dan
+  `ProfileForm`.
 - **Provider** mengelola state asynchronous dengan Riverpod, termasuk loading,
   error, retry, submit, dan pencegahan double-tap.
 - **Repository** menjadi kontrak akses data. Implementasi lokal memakai
-  `shared_preferences`, implementasi API memakai `BillSessionApiClient`, dan
-  implementasi in-memory digunakan untuk test.
-- **Service** menangani batas integrasi HTTP dan adapter advanced feature.
-- **Model** memvalidasi data `BillSession` serta menyediakan serialisasi JSON.
-- **Validator** berisi aturan validasi form.
-- **Routes** memusatkan navigasi dashboard, form sesi, dan detail sesi.
+  `shared_preferences` (terisolasi per `userId`), implementasi API memakai
+  `BillSessionApiClient` dan `http`, dan implementasi in-memory digunakan untuk
+  test.
+- **Service** menangani batas integrasi HTTP (`BillSessionApiClient`), runtime
+  logging (`AppLogger`), serta adapter layanan perangkat (`CameraScanService`,
+  `LocationService`, `NotificationService`).
+- **Model** memvalidasi data (`BillSession`, `UserProfile`), menghitung pembagian
+  tagihan proporsional, serta menyediakan serialisasi JSON.
+- **Validator** berisi aturan validasi form sesi dan profil.
+- **Utils** menyediakan helper umpan balik UI (`UiFeedback`) secara terpusat.
+- **Routes** memusatkan rute dashboard, form sesi, detail sesi, dan profil.
 
 ## Alur Data
 
@@ -63,42 +85,62 @@ flowchart LR
   Provider --> UI
 ```
 
-Saat aplikasi dijalankan tanpa backend, repository lokal tetap dapat digunakan.
-Base URL API default adalah `http://localhost:3000/api` dan dapat diganti saat
-membuat `BillSessionApiClient`.
+Tanpa `API_BASE_URL`, aplikasi memakai repository lokal berbasis
+`shared_preferences`, sehingga dapat dijalankan tanpa backend. Menambahkan
+`--dart-define=API_BASE_URL=https://api.example.com/api` mengaktifkan repository
+API. Base URL default client API adalah `http://localhost:3000/api`.
 
 ## Fitur yang Dicakup
 
-1. **P4 State Management**: dashboard memiliki loading, success, empty, error,
-   retry, dan form dengan validasi serta anti double-tap.
-2. **P5 Local Data & Persistence**: sesi disimpan dengan `shared_preferences`
-   dan mendukung create, read, update, serta delete.
+1. **P4 State Management**: dashboard dan profil memiliki loading, success,
+   empty, error, retry, serta form dengan validasi dan anti double-tap.
+2. **P5 Local Data & Persistence**: sesi dan profil disimpan secara lokal
+   dengan `shared_preferences` (terisolasi per `userId`) dan mendukung CRUD.
 3. **P6 API & Vertical Slice**: API client menyediakan GET, POST, PUT, dan
-   DELETE untuk `/api/sessions`, dengan parsing model dan penanganan error.
-4. **P7 MVP**: navigasi dashboard-form-detail, ringkasan sesi, salin ringkasan,
-5. **P8 / UI & UX Quality**:
-   - **01 Layout Adaptif**: `AdaptiveContainer` memastikan tampilan proporsional pada layar ponsel sempit (320px) maupun tablet/desktop lebar (1024px+).
-   - **02 Keyboard-Safe UI**: `ListView` dengan `keyboardDismissBehavior: onDrag`, `scrollPadding: 140`, `TextInputAction.next/done`, dan penutup keyboard otomatis saat area luar ditekan.
-   - **03 Aksesibilitas Dasar (A11y)**: Pemanfaatan `Semantics` label untuk screen reader, target sentuh nyaman (min 48dp), dan teks bantuan/hint pada form.
-   - **04 Feedback Aksi**: Status visual instan saat aksi berlangsung (banner progres kamera & GPS, spinner simpan anti double-tap, floating snackbar, dan pull-to-refresh).
+   DELETE untuk `/api/sessions` serta GET/PUT `/api/profile`, lengkap dengan
+   timeout dan penanganan error.
+4. **P7 MVP & Batas Layanan Perangkat**: navigasi dashboard–form–detail–profil,
+   kalkulasi proporsional pajak/layanan/diskon, status pembayaran per peserta,
+   serta salin ringkasan ke clipboard. Adapter kamera/lokasi/notifikasi disiapkan
+   di layer `services/`, sedangkan form aktif menggunakan input manual jujur.
+5. **P8 UI & UX Quality**:
+   - **01 Layout Adaptif**: `AdaptiveContainer` memastikan tampilan proporsional
+     pada layar ponsel sempit (320px) maupun tablet/desktop lebar (1024px+).
+   - **02 Keyboard-Safe UI**: `ListView` dengan `keyboardDismissBehavior: onDrag`,
+     `scrollPadding: 140`, `TextInputAction.next/done`, dan penutup keyboard
+     otomatis saat area luar ditekan.
+   - **03 Aksesibilitas Dasar (A11y)**: pemanfaatan `Semantics` label, target
+     sentuh nyaman (min 48dp), dan teks bantuan/hint pada form.
+   - **04 Feedback Aksi**: status visual instan saat aksi berlangsung melalui
+     `UiFeedback`, spinner simpan anti double-tap, dialog konfirmasi hapus, dan
+     pull-to-refresh.
+6. **P9 Refactor & Pemisahan Tanggung Jawab**: pemisahan `ProfileForm`,
+   `profile_validator.dart`, `profile_repository.dart`, `UiFeedback`, serta
+   helper kalkulasi dan parsing terpusat tanpa duplikasi kode.
+7. **P10–P11 Logging & CI/CD**: `AppLogger` mencatat startup dan error runtime,
+   disertai GitHub Actions workflow `.github/workflows/build-apk.yml` untuk
+   `flutter analyze`, 5 putaran `flutter test`, dan build APK debug/release.
 
 ## Batasan yang Disengaja
 
 - Backend Node.js/Express dan database MySQL belum berada di repository ini;
   API client hanya mendefinisikan boundary integrasi dan diuji dengan mock HTTP.
-- Adapter kamera, lokasi, dan notifikasi saat ini menggunakan simulasi agar alur
-  dan state dapat diuji tanpa perangkat atau izin platform. Integrasi perangkat
-  nyata memerlukan package/plugin platform dan konfigurasi izin.
-- OCR struk otomatis, payment gateway, autentikasi, multi-currency, dan sinkronisasi
-  real-time tidak termasuk versi ini.
+- Adapter kamera, lokasi, dan notifikasi pada `lib/services/` masih berupa
+  stub/simulasi dan belum diaktifkan di layar input agar pengguna tidak melihat
+  data palsu sebagai hasil pemindaian nyata.
+- OCR struk otomatis, payment gateway, autentikasi, multi-currency, dan
+  sinkronisasi real-time tidak termasuk versi ini.
 
 ## Validasi
 
-Jalankan test dari direktori `apps/mobile`:
+Jalankan analisis dan test dari direktori `apps/mobile`:
 
 ```text
+flutter analyze
 flutter test
 ```
 
-Test unit mencakup model valid/invalid, response sukses/kosong, HTTP gagal,
-JSON rusak, dan POST. Widget test mencakup kondisi UI utama serta persistence.
+Test unit dan widget mencakup validasi model dan form, kalkulasi proporsional,
+boundary HTTP API (sukses, kosong, HTTP 500, JSON rusak, timeout, POST/PUT),
+kondisi UI utama, persistence `shared_preferences`, isolasi data per user, serta
+kualitas UI/UX.
