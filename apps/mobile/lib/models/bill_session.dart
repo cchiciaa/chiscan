@@ -60,6 +60,23 @@ class BillItem {
 
   int get totalPrice => price * quantity;
 
+  BillItem copyWith({
+    String? id,
+    String? name,
+    int? price,
+    int? quantity,
+    List<String>? allocatedParticipantIds,
+  }) {
+    return BillItem(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      price: price ?? this.price,
+      quantity: quantity ?? this.quantity,
+      allocatedParticipantIds:
+          allocatedParticipantIds ?? this.allocatedParticipantIds,
+    );
+  }
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
@@ -86,10 +103,20 @@ class BillShare {
   const BillShare({
     required this.participant,
     required this.amount,
+    this.itemsSubtotal = 0,
+    this.taxShare = 0,
+    this.serviceShare = 0,
+    this.discountShare = 0,
+    this.allocatedItemNames = const [],
   });
 
   final BillParticipant participant;
   final int amount;
+  final int itemsSubtotal;
+  final int taxShare;
+  final int serviceShare;
+  final int discountShare;
+  final List<String> allocatedItemNames;
 }
 
 class BillSession {
@@ -146,6 +173,10 @@ class BillSession {
   int get subtotalAmount =>
       items.fold<int>(0, (sum, item) => sum + item.totalPrice);
 
+  int get taxAmount => subtotalAmount * taxBasisPoints ~/ 10000;
+
+  int get serviceAmount => subtotalAmount * serviceBasisPoints ~/ 10000;
+
   static int computeGrandTotal({
     required int subtotal,
     int taxBasisPoints = 0,
@@ -170,34 +201,62 @@ class BillSession {
   List<BillShare> calculateShares() {
     if (participants.isEmpty) return const [];
 
+    if (items.isEmpty) {
+      final equalShares =
+          _allocateWholeAmount(grandTotalAmount, participants.length);
+      return List.generate(
+        participants.length,
+        (index) => BillShare(
+          participant: participants[index],
+          amount: equalShares[index],
+          itemsSubtotal: equalShares[index],
+        ),
+      );
+    }
+
     final shares = List<int>.filled(participants.length, 0);
+    final itemNamesPerParticipant =
+        List<List<String>>.generate(participants.length, (_) => <String>[]);
     for (final item in items) {
       final selectedIds = item.allocatedParticipantIds;
       final selectedParticipants = participants
           .where((participant) => selectedIds.contains(participant.id))
           .toList();
-      final recipients = selectedIds.isEmpty || selectedParticipants.isEmpty
-          ? participants
-          : selectedParticipants;
+      final isSharedByAll = selectedIds.isEmpty || selectedParticipants.isEmpty;
+      final recipients = isSharedByAll ? participants : selectedParticipants;
       if (recipients.isEmpty) continue;
       final allocated = _allocateWholeAmount(item.totalPrice, recipients.length);
+      final label = recipients.length > 1
+          ? '${item.name} (patungan ${recipients.length} org)'
+          : item.name;
       for (var i = 0; i < recipients.length; i++) {
-        final participantIndex =
-            participants.indexWhere((participant) => participant.id == recipients[i].id);
-        if (participantIndex >= 0) shares[participantIndex] += allocated[i];
+        final participantIndex = participants
+            .indexWhere((participant) => participant.id == recipients[i].id);
+        if (participantIndex >= 0) {
+          shares[participantIndex] += allocated[i];
+          itemNamesPerParticipant[participantIndex].add(label);
+        }
       }
     }
 
-    final taxAmount = subtotalAmount * taxBasisPoints ~/ 10000;
-    final serviceAmount = subtotalAmount * serviceBasisPoints ~/ 10000;
-    final taxShares = _allocateProportionally(taxAmount, shares);
-    final serviceShares = _allocateProportionally(serviceAmount, shares);
+    final taxTotal = taxAmount;
+    final serviceTotal = serviceAmount;
+    final taxShares = _allocateProportionally(taxTotal, shares);
+    final serviceShares = _allocateProportionally(serviceTotal, shares);
     final discountShares = _allocateProportionally(discountAmount, shares);
 
     return List.generate(participants.length, (index) {
       final finalAmount =
           shares[index] + taxShares[index] + serviceShares[index] - discountShares[index];
-      return BillShare(participant: participants[index], amount: finalAmount);
+      return BillShare(
+        participant: participants[index],
+        amount: finalAmount,
+        itemsSubtotal: shares[index],
+        taxShare: taxShares[index],
+        serviceShare: serviceShares[index],
+        discountShare: discountShares[index],
+        allocatedItemNames: List.unmodifiable(itemNamesPerParticipant[index]),
+      );
     });
   }
 

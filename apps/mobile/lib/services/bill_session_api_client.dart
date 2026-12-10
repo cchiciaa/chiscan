@@ -81,6 +81,7 @@ class BillSessionApiClient {
     int taxBasisPoints = 0,
     int serviceBasisPoints = 0,
     int discountAmount = 0,
+    int? grandTotalAmount,
   }) async {
     final response = await withApiTimeout(
       _client.post(
@@ -95,6 +96,7 @@ class BillSessionApiClient {
           'taxBasisPoints': taxBasisPoints,
           'serviceBasisPoints': serviceBasisPoints,
           'discountAmount': discountAmount,
+          if (grandTotalAmount != null) 'grandTotalAmount': grandTotalAmount,
         }),
       ),
       _timeout,
@@ -113,6 +115,7 @@ class BillSessionApiClient {
     int? taxBasisPoints,
     int? serviceBasisPoints,
     int? discountAmount,
+    int? grandTotalAmount,
   }) async {
     final body = <String, dynamic>{
       'title': title,
@@ -123,6 +126,7 @@ class BillSessionApiClient {
       if (taxBasisPoints != null) 'taxBasisPoints': taxBasisPoints,
       if (serviceBasisPoints != null) 'serviceBasisPoints': serviceBasisPoints,
       if (discountAmount != null) 'discountAmount': discountAmount,
+      if (grandTotalAmount != null) 'grandTotalAmount': grandTotalAmount,
     };
     final response = await withApiTimeout(
       _client.put(

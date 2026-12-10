@@ -6,11 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chiscan_mobile/models/bill_session.dart';
+import 'package:chiscan_mobile/providers/bill_session_provider.dart';
+import 'package:chiscan_mobile/providers/profile_provider.dart';
 import 'package:chiscan_mobile/repositories/bill_session_repository.dart';
+import 'package:chiscan_mobile/repositories/profile_repository.dart';
 import 'package:chiscan_mobile/screens/create_session_screen.dart';
 import 'package:chiscan_mobile/screens/dashboard_screen.dart';
 import 'package:chiscan_mobile/screens/session_detail_screen.dart';
-import 'package:chiscan_mobile/providers/bill_session_provider.dart';
 
 class FakeBillSessionRepository implements BillSessionRepository {
   FakeBillSessionRepository({
@@ -44,20 +46,23 @@ class FakeBillSessionRepository implements BillSessionRepository {
     int taxBasisPoints = 0,
     int serviceBasisPoints = 0,
     int discountAmount = 0,
+    int? grandTotalAmount,
   }) async {
     createCount++;
     if (submitCompleter != null) return submitCompleter!.future;
     if (failure != null) throw failure!;
+    final savedItems = items ?? const [];
     final subtotal =
-        (items ?? const []).fold<int>(0, (sum, item) => sum + item.totalPrice);
+        savedItems.fold<int>(0, (sum, item) => sum + item.totalPrice);
     final sessionWithFees = BillSession(
       id: 'new-$createCount',
       title: title,
       hostName: hostName,
-      grandTotalAmount: subtotal,
+      grandTotalAmount:
+          savedItems.isEmpty && grandTotalAmount != null ? grandTotalAmount : subtotal,
       participantCount: participants?.length ?? 0,
       participants: participants ?? const [],
-      items: items ?? const [],
+      items: savedItems,
       taxBasisPoints: taxBasisPoints,
       serviceBasisPoints: serviceBasisPoints,
       discountAmount: discountAmount,
@@ -79,6 +84,7 @@ class FakeBillSessionRepository implements BillSessionRepository {
     int? taxBasisPoints,
     int? serviceBasisPoints,
     int? discountAmount,
+    int? grandTotalAmount,
   }) async {
     updateCount++;
     if (failure != null) throw failure!;
@@ -96,6 +102,7 @@ class FakeBillSessionRepository implements BillSessionRepository {
       taxBasisPoints: taxBasisPoints,
       serviceBasisPoints: serviceBasisPoints,
       discountAmount: discountAmount,
+      grandTotalAmount: savedItems.isEmpty ? grandTotalAmount : null,
     );
     final calculatedTotal = updated.items.isEmpty
         ? updated.grandTotalAmount
@@ -118,7 +125,10 @@ class FakeBillSessionRepository implements BillSessionRepository {
 
 Widget wrap(Widget child, BillSessionRepository repository) {
   return ProviderScope(
-    overrides: [billSessionRepositoryProvider.overrideWithValue(repository)],
+    overrides: [
+      billSessionRepositoryProvider.overrideWithValue(repository),
+      profileRepositoryProvider.overrideWithValue(InMemoryProfileRepository()),
+    ],
     child: MaterialApp(home: child),
   );
 }
@@ -181,6 +191,28 @@ void main() {
     expect(shares.fold<int>(0, (sum, share) => sum + share.amount), 100);
   });
 
+  test('Bagi rata otomatis saat item kosong memakai grandTotalAmount', () {
+    const participants = [
+      BillParticipant(id: 'p1', name: 'Ahmad'),
+      BillParticipant(id: 'p2', name: 'Siti'),
+      BillParticipant(id: 'p3', name: 'Budi'),
+    ];
+    const session = BillSession(
+      id: 'quick-split',
+      title: 'Ngopi Cepat',
+      hostName: 'Ahmad',
+      grandTotalAmount: 100000,
+      participantCount: 3,
+      participants: participants,
+    );
+
+    final shares = session.calculateShares();
+    expect(shares.fold<int>(0, (sum, share) => sum + share.amount), 100000);
+    expect(shares.first.amount, 33334);
+    expect(shares[1].amount, 33333);
+    expect(shares[2].amount, 33333);
+  });
+
   testWidgets('menampilkan initial loading', (tester) async {
     final completer = Completer<List<BillSession>>();
     final repository = FakeBillSessionRepository(fetchCompleter: completer);
@@ -239,14 +271,11 @@ void main() {
     await tester.pumpWidget(
         wrap(const CreateSessionScreen(), FakeBillSessionRepository()));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('create-session-button')),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.ensureVisible(find.byKey(const Key('create-session-button')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('create-session-button')));
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(ListView), const Offset(0, 2000));
+    await tester.ensureVisible(find.byKey(const Key('session-title-field')));
     await tester.pumpAndSettle();
     expect(find.text('Nama sesi wajib diisi.'), findsOneWidget);
     expect(find.text('Nama host wajib diisi.'), findsOneWidget);
@@ -277,7 +306,9 @@ void main() {
         .ensureVisible(find.byKey(const Key('session-discount-amount-field')));
     await tester.enterText(
         find.byKey(const Key('session-discount-amount-field')), '1000');
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('create-session-button')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('create-session-button')));
     await tester.pumpAndSettle();
 
@@ -286,6 +317,90 @@ void main() {
     expect(created.serviceBasisPoints, 500);
     expect(created.discountAmount, 1000);
     expect(created.grandTotalAmount, 114000);
+  });
+
+  testWidgets('form mendukung alokasi item per peserta dan diskon persen',
+      (tester) async {
+    final repository = FakeBillSessionRepository();
+    await tester.pumpWidget(wrap(const CreateSessionScreen(), repository));
+    await tester.enterText(
+        find.byKey(const Key('session-title-field')), 'Makan Tim');
+    await tester.enterText(find.byKey(const Key('host-name-field')), 'Budi');
+    await tester.enterText(
+        find.byKey(const Key('session-participants-field')), 'Budi, Siti');
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key('item-name-field')));
+    await tester.enterText(find.byKey(const Key('item-name-field')), 'Steak');
+    await tester.enterText(
+        find.byKey(const Key('item-price-field')), '100000');
+    await tester.ensureVisible(find.text('Siti').last);
+    await tester.tap(find.text('Siti').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('add-item-button')));
+    await tester.tap(find.byKey(const Key('add-item-button')));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key('discount-mode-percentage')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('discount-mode-percentage')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('session-discount-amount-field')));
+    await tester.enterText(
+        find.byKey(const Key('session-discount-amount-field')), '10');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('create-session-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('create-session-button')));
+    await tester.pumpAndSettle();
+
+    final created = repository.sessions.single;
+    expect(created.discountAmount, 10000);
+    expect(created.grandTotalAmount, 90000);
+    expect(created.items.single.allocatedParticipantIds.length, 1);
+    final shares = created.calculateShares();
+    expect(shares.firstWhere((s) => s.participant.name == 'Budi').amount, 0);
+    expect(shares.firstWhere((s) => s.participant.name == 'Siti').amount, 90000);
+  });
+
+  testWidgets('dashboard dapat mencari sesi dan menandai semua lunas di detail',
+      (tester) async {
+    final repository = FakeBillSessionRepository(
+      sessions: const [
+        BillSession(
+          id: '1',
+          title: 'Kopi Pagi',
+          hostName: 'Dina',
+          grandTotalAmount: 60000,
+          participantCount: 2,
+          participants: [
+            BillParticipant(id: 'p1', name: 'Dina'),
+            BillParticipant(id: 'p2', name: 'Raka'),
+          ],
+        ),
+        BillSession(
+          id: '2',
+          title: 'Bakso Siang',
+          hostName: 'Budi',
+          grandTotalAmount: 40000,
+          participantCount: 1,
+        ),
+      ],
+    );
+    await tester.pumpWidget(wrap(const DashboardScreen(), repository));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+        find.byKey(const Key('dashboard-search-field')), 'Kopi');
+    await tester.pumpAndSettle();
+    expect(find.text('Kopi Pagi'), findsOneWidget);
+    expect(find.text('Bakso Siang'), findsNothing);
+
+    await tester.tap(find.text('Kopi Pagi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('mark-all-paid-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Lunas: 2 • Belum lunas: 0'), findsOneWidget);
   });
 
   testWidgets('status pembayaran peserta tersimpan dan memperbarui ringkasan',
@@ -341,11 +456,9 @@ void main() {
     await tester.enterText(
         find.byKey(const Key('session-title-field')), 'Makan Bersama');
     await tester.enterText(find.byKey(const Key('host-name-field')), 'Sari');
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('create-session-button')),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('create-session-button')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('create-session-button')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('create-session-button')));
@@ -384,11 +497,9 @@ void main() {
     expect(find.text('Ubah Sesi Tagihan'), findsOneWidget);
     await tester.enterText(
         find.byKey(const Key('session-title-field')), 'Makan Siang Baru');
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('create-session-button')),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('create-session-button')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('create-session-button')));
     await tester.pumpAndSettle();
 
@@ -422,11 +533,9 @@ void main() {
       find.byKey(const Key('session-participants-field')),
       'Budi, Siti',
     );
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('create-session-button')),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('create-session-button')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('create-session-button')));
     await tester.pumpAndSettle();
 

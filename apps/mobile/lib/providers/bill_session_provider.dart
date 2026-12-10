@@ -69,6 +69,7 @@ class CreateSessionNotifier extends AsyncNotifier<void> {
     int taxBasisPoints = 0,
     int serviceBasisPoints = 0,
     int discountAmount = 0,
+    int? grandTotalAmount,
   }) async {
     if (state.isLoading) return false;
     state = const AsyncLoading();
@@ -83,6 +84,7 @@ class CreateSessionNotifier extends AsyncNotifier<void> {
           taxBasisPoints: taxBasisPoints,
           serviceBasisPoints: serviceBasisPoints,
           discountAmount: discountAmount,
+          grandTotalAmount: grandTotalAmount,
         );
       } else {
         await _repository.createSession(
@@ -93,6 +95,7 @@ class CreateSessionNotifier extends AsyncNotifier<void> {
           taxBasisPoints: taxBasisPoints,
           serviceBasisPoints: serviceBasisPoints,
           discountAmount: discountAmount,
+          grandTotalAmount: grandTotalAmount,
         );
       }
       ref.invalidate(billSessionsProvider);

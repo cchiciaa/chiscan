@@ -40,6 +40,7 @@ apps/mobile/
 │   │   ├── location_service.dart
 │   │   └── notification_service.dart
 │   ├── utils/
+│   │   ├── currency_formatter.dart
 │   │   └── ui_feedback.dart
 │   ├── validators/
 │   │   ├── bill_session_validator.dart
@@ -70,7 +71,8 @@ apps/mobile/
 - **Model** memvalidasi data (`BillSession`, `UserProfile`), menghitung pembagian
   tagihan proporsional, serta menyediakan serialisasi JSON.
 - **Validator** berisi aturan validasi form sesi dan profil.
-- **Utils** menyediakan helper umpan balik UI (`UiFeedback`) secara terpusat.
+- **Utils** menyediakan helper umpan balik UI (`UiFeedback`) dan pemformatan
+  Rupiah/persentase (`currency_formatter.dart`) secara terpusat.
 - **Routes** memusatkan rute dashboard, form sesi, detail sesi, dan profil.
 
 ## Alur Data
@@ -100,9 +102,12 @@ API. Base URL default client API adalah `http://localhost:3000/api`.
    DELETE untuk `/api/sessions` serta GET/PUT `/api/profile`, lengkap dengan
    timeout dan penanganan error.
 4. **P7 MVP & Batas Layanan Perangkat**: navigasi dashboard–form–detail–profil,
-   kalkulasi proporsional pajak/layanan/diskon, status pembayaran per peserta,
-   serta salin ringkasan ke clipboard. Adapter kamera/lokasi/notifikasi disiapkan
-   di layer `services/`, sedangkan form aktif menggunakan input manual jujur.
+   alokasi item per peserta (pribadi/patungan), bagi rata cepat tanpa rincian item,
+   kalkulasi proporsional pajak/layanan/diskon (nominal Rp maupun persentase %),
+   ringkasan perhitungan live, info rekening transfer host otomatis di detail dan
+   pesan pengingat WA, status pembayaran per peserta + tandai semua lunas,
+   pencarian & filter sesi, serta penampil log runtime di profil. Adapter
+   kamera/lokasi/notifikasi disiapkan di layer `services/`.
 5. **P8 UI & UX Quality**:
    - **01 Layout Adaptif**: `AdaptiveContainer` memastikan tampilan proporsional
      pada layar ponsel sempit (320px) maupun tablet/desktop lebar (1024px+).

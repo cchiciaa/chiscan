@@ -3,17 +3,37 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/bill_session.dart';
+import '../models/user_profile.dart';
 import '../providers/bill_session_provider.dart';
+import '../providers/profile_provider.dart';
+import '../utils/currency_formatter.dart';
 import '../utils/ui_feedback.dart';
 import '../widgets/adaptive_container.dart';
 import 'create_session_screen.dart';
 import 'profile_screen.dart';
 import 'session_detail_screen.dart';
 
-class DashboardScreen extends ConsumerWidget {
+enum _SessionFilter { all, unpaid, settled }
+
+class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
 
-  Future<void> _confirmAndDelete(BuildContext context, WidgetRef ref, BillSession session) async {
+  @override
+  ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+  _SessionFilter _filter = _SessionFilter.all;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirmAndDelete(BuildContext context, BillSession session) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -48,9 +68,44 @@ class DashboardScreen extends ConsumerWidget {
     }
   }
 
+  bool _isSessionSettled(BillSession session) {
+    if (session.participants.isEmpty) return false;
+    return session.participants
+        .every((participant) => participant.status == PaymentStatus.paid);
+  }
+
+  List<BillSession> _applyFilters(List<BillSession> items) {
+    final query = _searchQuery.trim().toLowerCase();
+    return items.where((session) {
+      final matchesQuery = query.isEmpty ||
+          session.title.toLowerCase().contains(query) ||
+          session.hostName.toLowerCase().contains(query);
+      if (!matchesQuery) return false;
+      return switch (_filter) {
+        _SessionFilter.all => true,
+        _SessionFilter.settled => _isSessionSettled(session),
+        _SessionFilter.unpaid => !_isSessionSettled(session),
+      };
+    }).toList();
+  }
+
+  String _buildQuickReminder(BillSession session, UserProfile? profile) {
+    final transferInfo = profile != null && profile.accountNumber.isNotEmpty
+        ? 'Transfer ke: ${profile.bankName} ${profile.accountNumber} a.n. ${profile.name}'
+        : 'Silakan transfer ke rekening host.';
+    return '''
+🧾 Pengingat Tagihan: ${session.title}
+Host: ${session.hostName}
+Total: ${formatRupiah(session.calculatedGrandTotal)}
+Peserta: ${session.participantCount} orang
+$transferInfo
+''';
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final sessions = ref.watch(billSessionsProvider);
+    final profile = ref.watch(profileProvider).valueOrNull;
 
     return Scaffold(
       appBar: AppBar(
@@ -93,127 +148,379 @@ class DashboardScreen extends ConsumerWidget {
                 children: [
                   CircularProgressIndicator(),
                   SizedBox(height: 16),
-                  Text('Memuat sesi tagihan...', style: TextStyle(color: Colors.grey)),
+                  Text('Memuat sesi tagihan...',
+                      style: TextStyle(color: Colors.grey)),
                 ],
               ),
             ),
-            error: (error, _) => _ErrorState(onRetry: () => ref.read(billSessionsProvider.notifier).retry()),
-            data: (items) => items.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.receipt_long_outlined, size: 64, color: Colors.grey.shade400),
-                          const SizedBox(height: 16),
-                          const Text(
-                            'Belum ada sesi tagihan.',
-                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+            error: (error, _) => _ErrorState(
+              onRetry: () => ref.read(billSessionsProvider.notifier).retry(),
+            ),
+            data: (items) {
+              if (items.isEmpty) {
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.receipt_long_outlined,
+                            size: 64, color: Colors.grey.shade400),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'Belum ada sesi tagihan.',
+                          style: TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w500),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Tekan tombol "Buat Sesi Baru" di bawah untuk memulai split bill bersama teman.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              color: Colors.grey.shade600, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
+
+              final filteredItems = _applyFilters(items);
+              return RefreshIndicator(
+                onRefresh: () =>
+                    ref.read(billSessionsProvider.notifier).retry(),
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+                  children: [
+                    _buildSummaryBanner(context, items, profile),
+                    const SizedBox(height: 12),
+                    TextField(
+                      key: const Key('dashboard-search-field'),
+                      controller: _searchController,
+                      onChanged: (value) =>
+                          setState(() => _searchQuery = value),
+                      decoration: InputDecoration(
+                        hintText: 'Cari nama sesi atau host...',
+                        prefixIcon: const Icon(Icons.search),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                tooltip: 'Hapus pencarian',
+                                icon: const Icon(Icons.clear),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                        isDense: true,
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        ChoiceChip(
+                          label: Text('Semua (${items.length})'),
+                          selected: _filter == _SessionFilter.all,
+                          onSelected: (_) =>
+                              setState(() => _filter = _SessionFilter.all),
+                        ),
+                        ChoiceChip(
+                          label: const Text('Belum Lunas'),
+                          selected: _filter == _SessionFilter.unpaid,
+                          onSelected: (_) =>
+                              setState(() => _filter = _SessionFilter.unpaid),
+                        ),
+                        ChoiceChip(
+                          label: const Text('Lunas'),
+                          selected: _filter == _SessionFilter.settled,
+                          onSelected: (_) =>
+                              setState(() => _filter = _SessionFilter.settled),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    if (filteredItems.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 32),
+                        child: Center(
+                          child: Text(
+                            'Tidak ada sesi yang cocok dengan filter.',
+                            style: TextStyle(color: Colors.grey),
                           ),
-                          const SizedBox(height: 8),
+                        ),
+                      )
+                    else
+                      ...filteredItems.map(
+                        (session) => Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: _buildSessionCard(context, session, profile),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSummaryBanner(
+    BuildContext context,
+    List<BillSession> items,
+    UserProfile? profile,
+  ) {
+    final totalBill = items.fold<int>(
+      0,
+      (sum, session) => sum + session.calculatedGrandTotal,
+    );
+    final totalParticipants = items.fold<int>(
+      0,
+      (sum, session) => sum + session.participants.length,
+    );
+    final paidParticipants = items.fold<int>(
+      0,
+      (sum, session) =>
+          sum +
+          session.participants
+              .where((participant) => participant.status == PaymentStatus.paid)
+              .length,
+    );
+
+    return Card(
+      elevation: 0,
+      color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.55),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Ringkasan Tagihan',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        formatRupiah(totalBill),
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${items.length} sesi',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    if (totalParticipants > 0)
+                      Text(
+                        '$paidParticipants/$totalParticipants peserta lunas',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            if (profile != null && profile.accountNumber.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              InkWell(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const ProfileScreen()),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.account_balance_outlined, size: 15),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Rekening Host: ${profile.bankName} • ${profile.accountNumber}',
+                        style: const TextStyle(fontSize: 12),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSessionCard(
+    BuildContext context,
+    BillSession session,
+    UserProfile? profile,
+  ) {
+    final totalAmount = session.calculatedGrandTotal;
+    final totalParticipants = session.participants.length;
+    final paidCount = session.participants
+        .where((participant) => participant.status == PaymentStatus.paid)
+        .length;
+    final settled = _isSessionSettled(session);
+
+    return Card(
+      elevation: 1,
+      clipBehavior: Clip.antiAlias,
+      child: Semantics(
+        label:
+            'Kartu sesi ${session.title}, dipimpin host ${session.hostName}, total ${formatRupiah(totalAmount)}',
+        child: InkWell(
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => SessionDetailScreen(session: session),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 10, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const CircleAvatar(
+                      child: Icon(Icons.receipt_long),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Text(
-                            'Tekan tombol "Buat Sesi Baru" di bawah untuk memulai split bill bersama teman.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                            session.title,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Host: ${session.hostName} • ${session.participantCount} orang',
+                            style: TextStyle(
+                              color: Colors.grey.shade700,
+                              fontSize: 13,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  )
-                : RefreshIndicator(
-                    onRefresh: () => ref.read(billSessionsProvider.notifier).retry(),
-                    child: ListView.separated(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                      itemCount: items.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) {
-                        final session = items[index];
-                        return Card(
-                          elevation: 1,
-                          clipBehavior: Clip.antiAlias,
-                          child: Semantics(
-                            label: 'Kartu sesi ${session.title}, dipimpin host ${session.hostName}, total Rp ${session.grandTotalAmount}',
-                            child: ListTile(
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                              onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => SessionDetailScreen(session: session),
-                                ),
-                              ),
-                              leading: const CircleAvatar(
-                                child: Icon(Icons.receipt_long),
-                              ),
-                              title: Text(
-                                session.title,
-                                style: const TextStyle(fontWeight: FontWeight.bold),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              subtitle: Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Text(
-                                  'Host: ${session.hostName} • ${session.participantCount} orang',
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.only(right: 8),
-                                    child: Text(
-                                      'Rp ${session.grandTotalAmount}',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                  ),
-                                  IconButton(
-                                    key: Key('notify-session-${session.id}'),
-                                    icon: const Icon(Icons.notifications_active_outlined, size: 20, color: Colors.teal),
-                                    tooltip: 'Kirim Pengingat',
-                                    onPressed: () {
-                                      final reminder = '''
-🧾 Pengingat Tagihan: ${session.title}
-Host: ${session.hostName}
-Total: Rp ${session.calculatedGrandTotal}
-Peserta: ${session.participantCount} orang
-Silakan transfer ke rekening host.
-''';
-                                      Clipboard.setData(ClipboardData(text: reminder));
-                                      if (context.mounted) {
-                                        UiFeedback.showSuccess(
-                                          context,
-                                          'Pengingat "${session.title}" disalin. Tempelkan ke aplikasi pesan.',
-                                        );
-                                      }
-                                    },
-                                  ),
-                                  IconButton(
-                                    key: Key('edit-session-${session.id}'),
-                                    icon: const Icon(Icons.edit_outlined, size: 20),
-                                    tooltip: 'Ubah Sesi',
-                                    onPressed: () => Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) => CreateSessionScreen(sessionToEdit: session),
-                                      ),
-                                    ),
-                                  ),
-                                  IconButton(
-                                    key: Key('delete-session-${session.id}'),
-                                    icon: const Icon(Icons.delete_outline, size: 20, color: Colors.redAccent),
-                                    tooltip: 'Hapus Sesi',
-                                    onPressed: () => _confirmAndDelete(context, ref, session),
-                                  ),
-                                ],
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          formatRupiah(totalAmount),
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                        ),
+                        if (totalParticipants > 0) ...[
+                          const SizedBox(height: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: settled
+                                  ? Colors.green.shade100
+                                  : Colors.orange.shade100,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              settled
+                                  ? 'Lunas'
+                                  : '$paidCount/$totalParticipants lunas',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: settled
+                                    ? Colors.green.shade900
+                                    : Colors.orange.shade900,
                               ),
                             ),
                           ),
-                        );
-                      },
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+                if (totalParticipants > 0) ...[
+                  const SizedBox(height: 10),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: paidCount / totalParticipants,
+                      minHeight: 5,
                     ),
                   ),
+                ],
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Text(
+                      session.items.isEmpty
+                          ? 'Bagi rata'
+                          : '${session.items.length} item pesanan',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      key: Key('notify-session-${session.id}'),
+                      icon: const Icon(Icons.notifications_active_outlined,
+                          size: 20, color: Colors.teal),
+                      tooltip: 'Kirim Pengingat',
+                      onPressed: () {
+                        final reminder = _buildQuickReminder(session, profile);
+                        Clipboard.setData(ClipboardData(text: reminder));
+                        if (context.mounted) {
+                          UiFeedback.showSuccess(
+                            context,
+                            'Pengingat "${session.title}" disalin. Tempelkan ke aplikasi pesan.',
+                          );
+                        }
+                      },
+                    ),
+                    IconButton(
+                      key: Key('edit-session-${session.id}'),
+                      icon: const Icon(Icons.edit_outlined, size: 20),
+                      tooltip: 'Ubah Sesi',
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              CreateSessionScreen(sessionToEdit: session),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: Key('delete-session-${session.id}'),
+                      icon: const Icon(Icons.delete_outline,
+                          size: 20, color: Colors.redAccent),
+                      tooltip: 'Hapus Sesi',
+                      onPressed: () => _confirmAndDelete(context, session),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -234,7 +541,8 @@ class _ErrorState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.cloud_off_outlined, size: 64, color: Theme.of(context).colorScheme.error),
+            Icon(Icons.cloud_off_outlined,
+                size: 64, color: Theme.of(context).colorScheme.error),
             const SizedBox(height: 16),
             const Text(
               'Sesi tagihan gagal dimuat.',

@@ -14,6 +14,7 @@ abstract interface class BillSessionRepository {
     int taxBasisPoints = 0,
     int serviceBasisPoints = 0,
     int discountAmount = 0,
+    int? grandTotalAmount,
   });
   Future<BillSession> updateSession({
     required String id,
@@ -24,6 +25,7 @@ abstract interface class BillSessionRepository {
     int? taxBasisPoints,
     int? serviceBasisPoints,
     int? discountAmount,
+    int? grandTotalAmount,
   });
   Future<void> deleteSession(String id);
 }
@@ -86,6 +88,7 @@ class LocalBillSessionRepository implements BillSessionRepository {
     int taxBasisPoints = 0,
     int serviceBasisPoints = 0,
     int discountAmount = 0,
+    int? grandTotalAmount,
   }) async {
     final prefs = await _storage;
     final sessions = (await fetchSessions()).toList();
@@ -99,6 +102,7 @@ class LocalBillSessionRepository implements BillSessionRepository {
       taxBasisPoints: taxBasisPoints,
       serviceBasisPoints: serviceBasisPoints,
       discountAmount: discountAmount,
+      grandTotalAmount: grandTotalAmount,
     );
     sessions.insert(0, newSession);
     await _saveSessions(prefs, sessions);
@@ -115,6 +119,7 @@ class LocalBillSessionRepository implements BillSessionRepository {
     int? taxBasisPoints,
     int? serviceBasisPoints,
     int? discountAmount,
+    int? grandTotalAmount,
   }) async {
     final prefs = await _storage;
     final sessions = (await fetchSessions()).toList();
@@ -131,6 +136,7 @@ class LocalBillSessionRepository implements BillSessionRepository {
       taxBasisPoints: taxBasisPoints,
       serviceBasisPoints: serviceBasisPoints,
       discountAmount: discountAmount,
+      grandTotalAmount: grandTotalAmount,
     );
     sessions[index] = updated;
     await _saveSessions(prefs, sessions);
@@ -159,14 +165,18 @@ BillSession _buildNewSession({
   int taxBasisPoints = 0,
   int serviceBasisPoints = 0,
   int discountAmount = 0,
+  int? grandTotalAmount,
 }) {
   final subtotal = items.fold<int>(0, (sum, item) => sum + item.totalPrice);
+  final fallbackTotal = items.isEmpty && grandTotalAmount != null
+      ? grandTotalAmount
+      : subtotal;
   return _withCalculatedTotal(
     BillSession(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       title: title,
       hostName: hostName,
-      grandTotalAmount: subtotal,
+      grandTotalAmount: fallbackTotal,
       participantCount: participants.length,
       participants: participants,
       items: items,
@@ -174,6 +184,7 @@ BillSession _buildNewSession({
       serviceBasisPoints: serviceBasisPoints,
       discountAmount: discountAmount,
     ),
+    preserveStoredTotalWhenEmpty: items.isEmpty && grandTotalAmount != null,
   );
 }
 
@@ -186,6 +197,7 @@ BillSession _applySessionUpdate(
   int? taxBasisPoints,
   int? serviceBasisPoints,
   int? discountAmount,
+  int? grandTotalAmount,
 }) {
   final savedParticipants = participants ?? current.participants;
   final savedItems = items ?? current.items;
@@ -199,8 +211,10 @@ BillSession _applySessionUpdate(
       taxBasisPoints: taxBasisPoints,
       serviceBasisPoints: serviceBasisPoints,
       discountAmount: discountAmount,
+      grandTotalAmount: savedItems.isEmpty ? grandTotalAmount : null,
     ),
-    preserveStoredTotalWhenEmpty: items == null && savedItems.isEmpty,
+    preserveStoredTotalWhenEmpty:
+        savedItems.isEmpty && (items == null || grandTotalAmount != null),
   );
 }
 
@@ -237,6 +251,7 @@ class InMemoryBillSessionRepository implements BillSessionRepository {
     int taxBasisPoints = 0,
     int serviceBasisPoints = 0,
     int discountAmount = 0,
+    int? grandTotalAmount,
   }) async {
     final session = _buildNewSession(
       title: title,
@@ -246,6 +261,7 @@ class InMemoryBillSessionRepository implements BillSessionRepository {
       taxBasisPoints: taxBasisPoints,
       serviceBasisPoints: serviceBasisPoints,
       discountAmount: discountAmount,
+      grandTotalAmount: grandTotalAmount,
     );
     _sessions.insert(0, session);
     return session;
@@ -261,6 +277,7 @@ class InMemoryBillSessionRepository implements BillSessionRepository {
     int? taxBasisPoints,
     int? serviceBasisPoints,
     int? discountAmount,
+    int? grandTotalAmount,
   }) async {
     final index = _sessions.indexWhere((s) => s.id == id);
     if (index == -1) throw Exception('Sesi tidak ditemukan.');
@@ -273,6 +290,7 @@ class InMemoryBillSessionRepository implements BillSessionRepository {
       taxBasisPoints: taxBasisPoints,
       serviceBasisPoints: serviceBasisPoints,
       discountAmount: discountAmount,
+      grandTotalAmount: grandTotalAmount,
     );
     _sessions[index] = updated;
     return updated;
@@ -302,6 +320,7 @@ class ApiBillSessionRepository implements BillSessionRepository {
     int taxBasisPoints = 0,
     int serviceBasisPoints = 0,
     int discountAmount = 0,
+    int? grandTotalAmount,
   }) =>
       _apiClient.createSession(
         title: title,
@@ -311,6 +330,7 @@ class ApiBillSessionRepository implements BillSessionRepository {
         taxBasisPoints: taxBasisPoints,
         serviceBasisPoints: serviceBasisPoints,
         discountAmount: discountAmount,
+        grandTotalAmount: grandTotalAmount,
       );
 
   @override
@@ -323,6 +343,7 @@ class ApiBillSessionRepository implements BillSessionRepository {
     int? taxBasisPoints,
     int? serviceBasisPoints,
     int? discountAmount,
+    int? grandTotalAmount,
   }) =>
       _apiClient.updateSession(
         id: id,
@@ -333,6 +354,7 @@ class ApiBillSessionRepository implements BillSessionRepository {
         taxBasisPoints: taxBasisPoints,
         serviceBasisPoints: serviceBasisPoints,
         discountAmount: discountAmount,
+        grandTotalAmount: grandTotalAmount,
       );
 
   @override

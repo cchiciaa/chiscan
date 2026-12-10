@@ -1,12 +1,65 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/profile_provider.dart';
+import '../services/app_logger.dart';
+import '../utils/ui_feedback.dart';
 import '../widgets/adaptive_container.dart';
 import '../widgets/profile_form.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
+
+  Future<void> _showLogsDialog(BuildContext context) async {
+    final logs = await AppLogger.readLogs();
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Log Aplikasi'),
+        content: SizedBox(
+          width: 420,
+          height: 320,
+          child: logs.isEmpty
+              ? const Center(child: Text('Belum ada catatan log.'))
+              : ListView.separated(
+                  itemCount: logs.length,
+                  separatorBuilder: (_, __) => const Divider(height: 12),
+                  itemBuilder: (_, index) => SelectableText(
+                    logs[index],
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+        ),
+        actions: [
+          if (logs.isNotEmpty)
+            TextButton(
+              onPressed: () async {
+                await AppLogger.clear();
+                if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+                if (context.mounted) {
+                  UiFeedback.showSuccess(context, 'Log aplikasi dibersihkan.');
+                }
+              },
+              child: const Text('Bersihkan'),
+            ),
+          if (logs.isNotEmpty)
+            TextButton(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: logs.join('\n')));
+                UiFeedback.showSuccess(context, 'Log disalin ke clipboard.');
+              },
+              child: const Text('Salin'),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Tutup'),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -15,6 +68,14 @@ class ProfileScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Profil Pengguna'),
+        actions: [
+          IconButton(
+            key: const Key('open-logs-button'),
+            icon: const Icon(Icons.article_outlined),
+            tooltip: 'Lihat Log Aplikasi',
+            onPressed: () => _showLogsDialog(context),
+          ),
+        ],
       ),
       body: SafeArea(
         child: GestureDetector(
@@ -29,7 +90,8 @@ class ProfileScreen extends ConsumerWidget {
                   children: [
                     CircularProgressIndicator(),
                     SizedBox(height: 16),
-                    Text('Memuat data profil...', style: TextStyle(color: Colors.grey)),
+                    Text('Memuat data profil...',
+                        style: TextStyle(color: Colors.grey)),
                   ],
                 ),
               ),
@@ -39,12 +101,14 @@ class ProfileScreen extends ConsumerWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.person_off_outlined, size: 56, color: Colors.redAccent),
+                      const Icon(Icons.person_off_outlined,
+                          size: 56, color: Colors.redAccent),
                       const SizedBox(height: 16),
                       const Text('Gagal memuat profil pengguna.'),
                       const SizedBox(height: 12),
                       FilledButton.icon(
-                        onPressed: () => ref.read(profileProvider.notifier).retry(),
+                        onPressed: () =>
+                            ref.read(profileProvider.notifier).retry(),
                         icon: const Icon(Icons.refresh),
                         label: const Text('Coba Lagi'),
                       ),
@@ -53,14 +117,14 @@ class ProfileScreen extends ConsumerWidget {
                 ),
               ),
               data: (profile) => ListView(
-                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
                 children: [
                   ProfileForm(
                     initialProfile: profile,
-                    onSavedSuccessfully: () {
-                      // Tetap di halaman profil atau kembali
-                    },
+                    onSavedSuccessfully: () {},
                   ),
                 ],
               ),

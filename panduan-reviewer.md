@@ -25,9 +25,9 @@ Sistem dibangun dengan arsitektur bersih yang memisahkan tanggung jawab (*Separa
 | **Repository Layer** | [`bill_session_repository.dart`](apps/mobile/lib/repositories/bill_session_repository.dart)<br>[`profile_repository.dart`](apps/mobile/lib/repositories/profile_repository.dart) | Kontrak akses data:<br>1. `Api*Repository`: Memanggil backend REST API (**P6**).<br>2. `Local*Repository`: Menyimpan data via `shared_preferences` terisolasi per `userId` (**P5**).<br>3. `InMemory*Repository`: Untuk test/mock. |
 | **State Management (Riverpod)** | [`bill_session_provider.dart`](apps/mobile/lib/providers/bill_session_provider.dart)<br>[`profile_provider.dart`](apps/mobile/lib/providers/profile_provider.dart)<br>[`advanced_features_provider.dart`](apps/mobile/lib/providers/advanced_features_provider.dart) | **P4 & P7:** Memilih repository lokal secara default atau API bila `API_BASE_URL` diisi, mengelola loading/error/retry, submit anti double-tap, dan profil pengguna. |
 | **Validator** | [`bill_session_validator.dart`](apps/mobile/lib/validators/bill_session_validator.dart)<br>[`profile_validator.dart`](apps/mobile/lib/validators/profile_validator.dart) | Aturan validasi form sesi (judul, host, pajak %, layanan %, diskon Rupiah) dan profil (nama, email, HP, rekening). |
-| **Routes & Utils** | [`app_routes.dart`](apps/mobile/lib/routes/app_routes.dart)<br>[`ui_feedback.dart`](apps/mobile/lib/utils/ui_feedback.dart) | Pemusatan rute navigasi dan helper SnackBar terpusat `UiFeedback` (`showSuccess`, `showError`, `showLoading`). |
+| **Routes & Utils** | [`app_routes.dart`](apps/mobile/lib/routes/app_routes.dart)<br>[`ui_feedback.dart`](apps/mobile/lib/utils/ui_feedback.dart)<br>[`currency_formatter.dart`](apps/mobile/lib/utils/currency_formatter.dart) | Pemusatan rute navigasi, helper SnackBar `UiFeedback`, serta format Rupiah (`formatRupiah`) dan persentase (`formatBasisPointsPercentage`). |
 | **UI Screens & Widgets** | [`dashboard_screen.dart`](apps/mobile/lib/screens/dashboard_screen.dart)<br>[`create_session_screen.dart`](apps/mobile/lib/screens/create_session_screen.dart)<br>[`session_detail_screen.dart`](apps/mobile/lib/screens/session_detail_screen.dart)<br>[`profile_screen.dart`](apps/mobile/lib/screens/profile_screen.dart)<br>[`profile_form.dart`](apps/mobile/lib/widgets/profile_form.dart)<br>[`adaptive_container.dart`](apps/mobile/lib/widgets/adaptive_container.dart) | Layar utama MVP lengkap, layout adaptif `AdaptiveContainer`, form aman keyboard, dan pemisahan `ProfileForm`. |
-| **Unit & Widget Tests** | [`test/unit/`](apps/mobile/test/unit)<br>[`test/widget/`](apps/mobile/test/widget)<br>[`widget_test.dart`](apps/mobile/test/widget_test.dart) | **57 automated tests** mencakup unit test API & validasi, persistence, P4 6 kondisi UI, P7 MVP flow, P8 UI/UX & A11y, serta P9 refactor profil. |
+| **Unit & Widget Tests** | [`test/unit/`](apps/mobile/test/unit)<br>[`test/widget/`](apps/mobile/test/widget)<br>[`widget_test.dart`](apps/mobile/test/widget_test.dart) | **60 automated tests** mencakup unit test API & validasi, persistence, P4 6 kondisi UI, P7 MVP flow, alokasi item, diskon %, P8 UI/UX & A11y, serta P9 refactor profil. |
 
 ---
 
@@ -93,14 +93,14 @@ Terletak pada [`bill_session_api_test.dart`](apps/mobile/test/unit/bill_session_
 ## 3. P7: MVP Lengkap & Boundary Layanan Perangkat
 
 ### A. Alur Utama MVP
-1. **Dashboard Utama** (`/`): Daftar sesi, tombol **Kirim Pengingat** (menyalin teks pengingat ke clipboard), tombol **Ubah Sesi**, **Hapus Sesi** (dialog konfirmasi), dan **Profil Pengguna**.
-2. **Form Buat/Ubah Sesi** (`/create-session`): Input judul, host, daftar peserta, item pesanan (nama, harga, jumlah), pajak (%), biaya layanan (%), diskon (Rp), validasi input, dan anti double-tap saat submit.
-3. **Halaman Detail Sesi** (`/session-detail`): Total tagihan proporsional, pembagian per peserta (`BillSession.calculateShares()`), toggle status pelunasan (`PENDING` / `PAID` / `UNPAID`) yang tersimpan ke repository, daftar item, tombol **Kirim Pengingat**, dan **Salin WA**.
-4. **Halaman Profil** (`/profile`): Edit nama, email, nomor WhatsApp, bank/e-wallet, dan nomor rekening host.
+1. **Dashboard Utama** (`/`): Kartu ringkasan tagihan & pelunasan, pencarian & filter status (`Semua`, `Belum Lunas`, `Lunas`), daftar sesi, tombol **Kirim Pengingat** (menyalin teks pengingat lengkap beserta rekening host), tombol **Ubah Sesi**, **Hapus Sesi** (dialog konfirmasi), dan **Profil Pengguna**.
+2. **Form Buat/Ubah Sesi** (`/create-session`): Input judul, host (dengan chip cepat dari profil), peserta interaktif (chip + koma), item pesanan dengan alokasi konsumen (*pribadi* vs *patungan* vs *semua*), mode bagi rata cepat tanpa rincian item, pajak & layanan (dengan preset cepat), diskon nominal `Rp` atau persentase `%`, ringkasan perhitungan live, validasi input, dan anti double-tap saat submit.
+3. **Halaman Detail Sesi** (`/session-detail`): Total tagihan proporsional & rincian biaya, kartu rekening transfer host dengan tombol salin rekening, pembagian & rincian per peserta (`BillSession.calculateShares()`), toggle status pelunasan (`PENDING` / `PAID` / `UNPAID`), tombol **Tandai Lunas** semua, tombol ubah sesi di AppBar, daftar item & konsumennya, tombol **Kirim Pengingat**, dan **Salin WA**.
+4. **Halaman Profil** (`/profile`): Edit nama, email, nomor WhatsApp, bank/e-wallet, nomor rekening host, serta tombol **Log Aplikasi** untuk melihat/menyalin/membersihkan `AppLogger`.
 
 ### B. Status Layanan Lanjutan (Kamera, Lokasi, Notifikasi)
 - Adapter layanan perangkat didefinisikan pada [`camera_scan_service.dart`](apps/mobile/lib/services/camera_scan_service.dart), [`location_service.dart`](apps/mobile/lib/services/location_service.dart), dan [`notification_service.dart`](apps/mobile/lib/services/notification_service.dart) lengkap dengan pemodelan status izin (`granted`, `denied`) dan pembatalan pengguna (`cancelled`).
-- Pada UI form aktif ([`create_session_screen.dart`](apps/mobile/lib/screens/create_session_screen.dart)), tombol simulasi kamera/GPS **sengaja dinonaktifkan** dan diganti banner informasi *"Input manual: Scan kamera dan GPS belum diaktifkan..."* agar aplikasi tidak menampilkan data mock statis sebagai hasil scan nyata sebelum plugin perangkat keras diintegrasikan.
+- Pada UI form aktif ([`create_session_screen.dart`](apps/mobile/lib/screens/create_session_screen.dart)), input dilakukan secara manual dan jujur (tanpa tombol simulasi kamera/GPS palsu) dengan dukungan chip nama host dari profil, alokasi item per peserta, preset pajak/layanan, diskon nominal/persentase, serta ringkasan perhitungan live.
 - Fitur pengingat pada dashboard dan detail sesi berjalan nyata melalui penyalinan ringkasan tagihan ke clipboard perangkat sehingga dapat langsung ditempel ke WhatsApp/Telegram tanpa bergantung pada izin notifikasi OS.
 
 ---
@@ -148,7 +148,7 @@ Terletak pada [`bill_session_api_test.dart`](apps/mobile/test/unit/bill_session_
 ## 8. P10–P12: Logging, CI/CD APK, & Identifikasi Risiko
 
 - **P10 Runtime Logging**: [`AppLogger`](apps/mobile/lib/services/app_logger.dart) dipanggil dari [`main.dart`](apps/mobile/lib/main.dart) (`FlutterError.onError` dan `runZonedGuarded`) untuk mencatat startup dan error tak tertangani tanpa menyimpan data sensitif pengguna.
-- **P11 CI/CD Workflow**: [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) menjalankan `flutter analyze`, 5 putaran `flutter test` (`57 × 5 = 285` eksekusi test, melampaui syarat minimal 200), membangun Debug & Release APK, serta memublikasikan GitHub prerelease pada branch `v1.0_dev`.
+- **P11 CI/CD Workflow**: [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) menjalankan `flutter analyze`, 5 putaran `flutter test` (`60 × 5 = 300` eksekusi test, melampaui syarat minimal 200), membangun Debug & Release APK, serta memublikasikan GitHub prerelease pada branch `v1.0_dev`.
 - **P12 Identifikasi Risiko**:
   - **Risiko Penyimpanan Sensitif**: `LocalProfileRepository` dan `LocalBillSessionRepository` menyimpan data profil (`name`, `email`, `phoneNumber`, `bankName`, `accountNumber`) dan sesi tagihan di `SharedPreferences` tanpa enkripsi. *Pemicu*: akses root/backup perangkat. *Mitigasi lanjutan*: pindahkan kredensial/data rekening sensitif ke `flutter_secure_storage` bila nanti autentikasi/data sensitif diperluas.
   - **Risiko Transport HTTP**: Konfigurasi cleartext HTTP hanya aktif di [`apps/mobile/android/app/src/debug/`](apps/mobile/android/app/src/debug/AndroidManifest.xml) untuk pengembangan lokal, sedangkan build release mewajibkan HTTPS.
@@ -166,4 +166,4 @@ flutter test --reporter expanded
 
 Ringkasan eksekusi terakhir:
 - `flutter analyze`: **No issues found!**
-- `flutter test`: **57/57 passed** (unit test validasi, API, isolation, persistence, widget test P4/P5/P7/P8/P9).
+- `flutter test`: **60/60 passed** (unit test validasi, API, isolation, persistence, widget test P4/P5/P7/P8/P9).
