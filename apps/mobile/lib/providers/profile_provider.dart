@@ -4,9 +4,38 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/api_config.dart';
 import '../models/user_profile.dart';
 import '../repositories/profile_repository.dart';
+import 'auth_provider.dart';
 
 final profileRepositoryProvider = Provider<ProfileRepository>(
-  (ref) => ApiConfig.useApi ? ApiProfileRepository() : LocalProfileRepository(),
+  (ref) {
+    final session = ref.watch(authProvider).valueOrNull;
+    if (ApiConfig.useApi) {
+      return ApiProfileRepository(
+        tokenProvider: () => ref.read(authProvider).valueOrNull?.accessToken,
+      );
+    }
+    final user = session?.user;
+    final defaultProfile = user == null
+        ? UserProfile.defaultProfile
+        : UserProfile(
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            phoneNumber: user.id == UserProfile.defaultUserId
+                ? UserProfile.defaultProfile.phoneNumber
+                : '',
+            bankName: user.id == UserProfile.defaultUserId
+                ? UserProfile.defaultProfile.bankName
+                : 'BCA',
+            accountNumber: user.id == UserProfile.defaultUserId
+                ? UserProfile.defaultProfile.accountNumber
+                : '',
+          );
+    return LocalProfileRepository.forUser(
+      userId: user?.id ?? UserProfile.defaultUserId,
+      defaultProfile: defaultProfile,
+    );
+  },
 );
 
 final profileProvider = AsyncNotifierProvider<ProfileNotifier, UserProfile>(

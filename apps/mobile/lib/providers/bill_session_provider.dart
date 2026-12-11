@@ -4,18 +4,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/api_config.dart';
 import '../models/bill_session.dart';
+import '../models/user_profile.dart';
 import '../repositories/bill_session_repository.dart';
 import '../services/bill_session_api_client.dart';
+import 'auth_provider.dart';
 
 final billSessionApiClientProvider = Provider<BillSessionApiClient>(
-  (ref) => BillSessionApiClient(),
+  (ref) => BillSessionApiClient(
+    tokenProvider: () => ref.read(authProvider).valueOrNull?.accessToken,
+  ),
 );
 
 final billSessionRepositoryProvider = Provider<BillSessionRepository>(
-  (ref) => ApiConfig.useApi
-      ? ApiBillSessionRepository(
-          apiClient: ref.watch(billSessionApiClientProvider))
-      : LocalBillSessionRepository(),
+  (ref) {
+    final userId = ref.watch(authProvider).valueOrNull?.user.id ??
+        UserProfile.defaultUserId;
+    return ApiConfig.useApi
+        ? ApiBillSessionRepository(
+            apiClient: ref.watch(billSessionApiClientProvider))
+        : LocalBillSessionRepository.forUser(userId: userId);
+  },
 );
 
 final billSessionsProvider =

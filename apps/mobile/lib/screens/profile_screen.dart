@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/auth_models.dart';
+import '../providers/auth_provider.dart';
 import '../providers/profile_provider.dart';
 import '../services/app_logger.dart';
 import '../utils/ui_feedback.dart';
@@ -61,9 +63,149 @@ class ProfileScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Keluar dari Akun?'),
+        content: const Text(
+          'Sesi login dan token aktif akan dihapus dari perangkat.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            key: const Key('confirm-profile-logout-button'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      await ref.read(authProvider.notifier).logout();
+      if (context.mounted && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
+    }
+  }
+
+  String _formatExpiry(DateTime expiresAt) {
+    final local = expiresAt.toLocal();
+    final day = local.day.toString().padLeft(2, '0');
+    final month = local.month.toString().padLeft(2, '0');
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '$day/$month/${local.year} $hour:$minute';
+  }
+
+  Widget _buildSecurityCard(
+    BuildContext context,
+    WidgetRef ref,
+    AuthSession session,
+  ) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Card(
+      key: const Key('profile-security-card'),
+      elevation: 0,
+      color: colorScheme.surfaceContainerLow,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.verified_user_outlined, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Keamanan & Sesi Login',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.green.shade100,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    'Token Aktif',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.green.shade900,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Akun: ${session.user.email}',
+              style: const TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Token: ${session.maskedToken}',
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Berlaku hingga ${_formatExpiry(session.expiresAt)}',
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  key: const Key('refresh-token-button'),
+                  onPressed: () async {
+                    final refreshed =
+                        await ref.read(authProvider.notifier).refreshSession();
+                    if (!context.mounted) return;
+                    if (refreshed) {
+                      UiFeedback.showSuccess(
+                        context,
+                        'Token sesi berhasil diperbarui.',
+                      );
+                    } else {
+                      UiFeedback.showError(
+                        context,
+                        'Gagal memperbarui token sesi.',
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('Perbarui Token'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('profile-logout-button'),
+                  onPressed: () => _confirmLogout(context, ref),
+                  icon: const Icon(Icons.logout_outlined, size: 18),
+                  label: const Text('Keluar'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profileAsync = ref.watch(profileProvider);
+    final authSession = ref.watch(authProvider).valueOrNull;
 
     return Scaffold(
       appBar: AppBar(
@@ -126,6 +268,10 @@ class ProfileScreen extends ConsumerWidget {
                     initialProfile: profile,
                     onSavedSuccessfully: () {},
                   ),
+                  if (authSession != null) ...[
+                    const SizedBox(height: 24),
+                    _buildSecurityCard(context, ref, authSession),
+                  ],
                 ],
               ),
             ),

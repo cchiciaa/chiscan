@@ -16,20 +16,32 @@ class ApiProfileRepository implements ProfileRepository {
     http.Client? client,
     String? baseUrl,
     Duration? timeout,
+    String? Function()? tokenProvider,
   })  : _client = client ?? http.Client(),
         baseUrl = baseUrl ?? ApiConfig.baseUrl,
-        _timeout = timeout ?? ApiConfig.requestTimeout;
+        _timeout = timeout ?? ApiConfig.requestTimeout,
+        _tokenProvider = tokenProvider;
 
   final http.Client _client;
   final String baseUrl;
   final Duration _timeout;
+  final String? Function()? _tokenProvider;
+
+  Map<String, String> _authHeaders({bool includeContentType = false}) {
+    final token = _tokenProvider?.call();
+    return {
+      if (includeContentType) 'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+  }
 
   @override
   Future<UserProfile> fetchProfile() async {
     final response = await withApiTimeout(
       _client.get(
         Uri.parse('$baseUrl/profile'),
-        headers: {'Accept': 'application/json'},
+        headers: _authHeaders(),
       ),
       _timeout,
     );
@@ -42,10 +54,7 @@ class ApiProfileRepository implements ProfileRepository {
     final response = await withApiTimeout(
       _client.put(
         Uri.parse('$baseUrl/profile'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
+        headers: _authHeaders(includeContentType: true),
         body: jsonEncode(profile.toJson()),
       ),
       _timeout,
@@ -83,18 +92,21 @@ class ApiProfileRepository implements ProfileRepository {
 /// Implementasi Local Repository via SharedPreferences untuk offline persistence
 class LocalProfileRepository implements ProfileRepository {
   LocalProfileRepository([SharedPreferences? preferences])
-      : this._(preferences, UserProfile.defaultUserId);
+      : this._(preferences, UserProfile.defaultUserId, UserProfile.defaultProfile);
 
   LocalProfileRepository.forUser({
     SharedPreferences? preferences,
     required String userId,
-  }) : this._(preferences, userId);
+    UserProfile? defaultProfile,
+  }) : this._(preferences, userId, defaultProfile ?? UserProfile.defaultProfile);
 
-  LocalProfileRepository._(this._preferences, this._userId);
+  LocalProfileRepository._(
+      this._preferences, this._userId, this._defaultProfile);
 
   static const String storageKey = 'chiscan_user_profile';
   SharedPreferences? _preferences;
   final String _userId;
+  final UserProfile _defaultProfile;
   String get _userStorageKey => '${storageKey}_$_userId';
 
   Future<SharedPreferences> get _storage async =>
@@ -112,14 +124,14 @@ class LocalProfileRepository implements ProfileRepository {
       }
     }
     if (jsonString == null) {
-      await updateProfile(UserProfile.defaultProfile);
-      return UserProfile.defaultProfile;
+      await updateProfile(_defaultProfile);
+      return _defaultProfile;
     }
     try {
       final decoded = jsonDecode(jsonString) as Map<String, dynamic>;
       return UserProfile.fromJson(decoded);
     } catch (_) {
-      return UserProfile.defaultProfile;
+      return _defaultProfile;
     }
   }
 

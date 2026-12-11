@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/bill_session.dart';
 import '../models/user_profile.dart';
+import '../providers/auth_provider.dart';
 import '../providers/bill_session_provider.dart';
 import '../providers/profile_provider.dart';
 import '../utils/currency_formatter.dart';
@@ -31,6 +32,33 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  Future<void> _confirmLogout(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Keluar dari Akun?'),
+        content: const Text(
+          'Sesi login dan token aktif akan dihapus dari perangkat.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            key: const Key('confirm-logout-button'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && context.mounted) {
+      await ref.read(authProvider.notifier).logout();
+    }
   }
 
   Future<void> _confirmAndDelete(BuildContext context, BillSession session) async {
@@ -123,6 +151,12 @@ $transferInfo
             icon: const Icon(Icons.refresh),
             tooltip: 'Muat ulang data',
             onPressed: () => ref.read(billSessionsProvider.notifier).retry(),
+          ),
+          IconButton(
+            key: const Key('logout-button'),
+            icon: const Icon(Icons.logout_outlined),
+            tooltip: 'Keluar',
+            onPressed: () => _confirmLogout(context),
           ),
         ],
       ),

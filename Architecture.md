@@ -17,13 +17,16 @@ apps/mobile/
 │   ├── config/
 │   │   └── api_config.dart
 │   ├── models/
+│   │   ├── auth_models.dart
 │   │   ├── bill_session.dart
 │   │   └── user_profile.dart
 │   ├── providers/
 │   │   ├── advanced_features_provider.dart
+│   │   ├── auth_provider.dart
 │   │   ├── bill_session_provider.dart
 │   │   └── profile_provider.dart
 │   ├── repositories/
+│   │   ├── auth_repository.dart
 │   │   ├── bill_session_repository.dart
 │   │   └── profile_repository.dart
 │   ├── routes/
@@ -31,18 +34,22 @@ apps/mobile/
 │   ├── screens/
 │   │   ├── dashboard_screen.dart
 │   │   ├── create_session_screen.dart
+│   │   ├── login_screen.dart
 │   │   ├── session_detail_screen.dart
 │   │   └── profile_screen.dart
 │   ├── services/
 │   │   ├── app_logger.dart
+│   │   ├── auth_api_client.dart
 │   │   ├── bill_session_api_client.dart
 │   │   ├── camera_scan_service.dart
 │   │   ├── location_service.dart
-│   │   └── notification_service.dart
+│   │   ├── notification_service.dart
+│   │   └── token_service.dart
 │   ├── utils/
 │   │   ├── currency_formatter.dart
 │   │   └── ui_feedback.dart
 │   ├── validators/
+│   │   ├── auth_validator.dart
 │   │   ├── bill_session_validator.dart
 │   │   └── profile_validator.dart
 │   └── widgets/
@@ -65,9 +72,10 @@ apps/mobile/
   `shared_preferences` (terisolasi per `userId`), implementasi API memakai
   `BillSessionApiClient` dan `http`, dan implementasi in-memory digunakan untuk
   test.
-- **Service** menangani batas integrasi HTTP (`BillSessionApiClient`), runtime
-  logging (`AppLogger`), serta adapter layanan perangkat (`CameraScanService`,
-  `LocationService`, `NotificationService`).
+- **Service** menangani batas integrasi HTTP (`AuthApiClient`,
+  `BillSessionApiClient`), keamanan token & password hashing (`TokenService`),
+  runtime logging dengan redaksi sensitif (`AppLogger`), serta adapter layanan
+  perangkat (`CameraScanService`, `LocationService`, `NotificationService`).
 - **Model** memvalidasi data (`BillSession`, `UserProfile`), menghitung pembagian
   tagihan proporsional, serta menyediakan serialisasi JSON.
 - **Validator** berisi aturan validasi form sesi dan profil.
@@ -126,15 +134,31 @@ API. Base URL default client API adalah `http://localhost:3000/api`.
    disertai GitHub Actions workflow `.github/workflows/build-apk.yml` untuk
    `flutter analyze`, 5 putaran `flutter test`, dan build APK debug/release.
 
+8. **Keamanan, Autentikasi, & Token Sesi**:
+   - **Auth Gate & Login/Registrasi**: aplikasi membuka layar autentikasi
+     (`LoginScreen`) terlebih dahulu sebelum mengakses dashboard. Mendukung akun
+     demo (`nadia@chiscan.app` / `ChiScan123`) maupun pendaftaran akun baru.
+   - **Password Hashing & Token Sesi**: kata sandi di-hash dengan salt acak
+     (`TokenService.hashPassword`) menggunakan `HMAC-SHA256` iteratif; sesi
+     memakai token bertanda tangan `HS256` (`accessToken` + `refreshToken` +
+     `expiresAt`) yang diverifikasi saat aplikasi dibuka ulang.
+   - **Proteksi Brute-Force & Bearer API**: 5 percobaan login gagal mengunci
+     sementara akun selama 30 detik (`rate_limited`); seluruh endpoint API
+     mengirim header `Authorization: Bearer <token>`.
+   - **Isolasi Data & Redaksi Log**: sesi tagihan dan profil diisolasi per
+     `userId`; `AppLogger.sanitize` menyensor token, kata sandi, email, dan
+     nomor panjang sebelum disimpan ke log.
+
 ## Batasan yang Disengaja
 
 - Backend Node.js/Express dan database MySQL belum berada di repository ini;
-  API client hanya mendefinisikan boundary integrasi dan diuji dengan mock HTTP.
+  API client autentikasi, profil, dan sesi hanya mendefinisikan boundary
+  integrasi dan diuji dengan mock HTTP.
 - Adapter kamera, lokasi, dan notifikasi pada `lib/services/` masih berupa
   stub/simulasi dan belum diaktifkan di layar input agar pengguna tidak melihat
   data palsu sebagai hasil pemindaian nyata.
-- OCR struk otomatis, payment gateway, autentikasi, multi-currency, dan
-  sinkronisasi real-time tidak termasuk versi ini.
+- OCR struk otomatis, payment gateway, multi-currency, dan sinkronisasi
+  real-time tidak termasuk versi ini.
 
 ## Validasi
 

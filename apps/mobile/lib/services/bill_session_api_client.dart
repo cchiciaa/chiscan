@@ -10,6 +10,8 @@ class ApiException implements Exception {
   final String message;
   final int? statusCode;
 
+  bool get isUnauthorized => statusCode == 401;
+
   @override
   String toString() => 'ApiException: $message (Status: $statusCode)';
 }
@@ -27,24 +29,31 @@ class BillSessionApiClient {
     http.Client? client,
     String? baseUrl,
     Duration? timeout,
+    String? Function()? tokenProvider,
   })  : _client = client ?? http.Client(),
         baseUrl = baseUrl ?? ApiConfig.baseUrl,
-        _timeout = timeout ?? ApiConfig.requestTimeout;
-
-  static const Map<String, String> _jsonHeaders = {
-    'Content-Type': 'application/json',
-    'Accept': 'application/json',
-  };
+        _timeout = timeout ?? ApiConfig.requestTimeout,
+        _tokenProvider = tokenProvider;
 
   final http.Client _client;
   final String baseUrl;
   final Duration _timeout;
+  final String? Function()? _tokenProvider;
+
+  Map<String, String> _authHeaders({bool includeContentType = false}) {
+    final token = _tokenProvider?.call();
+    return {
+      if (includeContentType) 'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+  }
 
   Future<List<BillSession>> getSessions() async {
     final response = await withApiTimeout(
       _client.get(
         Uri.parse('$baseUrl/sessions'),
-        headers: {'Accept': 'application/json'},
+        headers: _authHeaders(),
       ),
       _timeout,
     );
@@ -86,7 +95,7 @@ class BillSessionApiClient {
     final response = await withApiTimeout(
       _client.post(
         Uri.parse('$baseUrl/sessions'),
-        headers: _jsonHeaders,
+        headers: _authHeaders(includeContentType: true),
         body: jsonEncode({
           'title': title,
           'hostName': hostName,
@@ -131,7 +140,7 @@ class BillSessionApiClient {
     final response = await withApiTimeout(
       _client.put(
         Uri.parse('$baseUrl/sessions/$id'),
-        headers: _jsonHeaders,
+        headers: _authHeaders(includeContentType: true),
         body: jsonEncode(body),
       ),
       _timeout,
@@ -170,7 +179,7 @@ class BillSessionApiClient {
     final response = await withApiTimeout(
       _client.delete(
         Uri.parse('$baseUrl/sessions/$id'),
-        headers: {'Accept': 'application/json'},
+        headers: _authHeaders(),
       ),
       _timeout,
     );

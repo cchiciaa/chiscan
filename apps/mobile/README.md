@@ -24,9 +24,7 @@ koneksi tidak membuat layar menunggu tanpa batas.
 Android hanya mengizinkan HTTP cleartext pada build debug; release harus
 menggunakan HTTPS.
 
-Repository lokal mengisolasi sesi dan profil berdasarkan `userId`. Aplikasi
-saat ini belum menyediakan login atau perpindahan akun; integrasi autentikasi
-perlu memberikan ID pengguna aktif dan memanggil `clearUserData()` saat logout.
+Repository lokal mengisolasi sesi dan profil berdasarkan `userId` dari akun yang sedang login. Aplikasi dilengkapi layar Login & Registrasi (`LoginScreen`), token sesi bertanda tangan (`TokenService`), header `Authorization: Bearer <token>` untuk mode API, kunci percobaan gagal sementara (*rate limiting*), refresh token, serta tombol Logout. Akun demo bawaan: `nadia@chiscan.app` / `ChiScan123`.
 
 ## CI P11
 
