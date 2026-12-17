@@ -13,13 +13,19 @@ abstract interface class AuthRepository {
   Future<AuthSession> login({
     required String email,
     required String password,
+    Duration tokenTtl = const Duration(minutes: 15),
   });
   Future<AuthSession> register({
     required String name,
     required String email,
     required String password,
+    Duration tokenTtl = const Duration(minutes: 15),
   });
-  Future<AuthSession> refreshSession(AuthSession currentSession);
+  Future<AuthSession> loginWithToken({required String accessToken});
+  Future<AuthSession> refreshSession(
+    AuthSession currentSession, {
+    Duration tokenTtl = const Duration(minutes: 15),
+  });
   Future<void> logout();
 }
 
@@ -134,9 +140,11 @@ class LocalAuthRepository implements AuthRepository {
     await prefs.setString(sessionStorageKey, jsonEncode(session.toJson()));
   }
 
-  AuthSession _issueSessionFor(AuthUser user) {
+  AuthSession _issueSessionFor(
+    AuthUser user, {
+    Duration ttl = const Duration(minutes: 15),
+  }) {
     final now = _now();
-    const ttl = Duration(hours: 24);
     final accessToken = _tokenService.issueAccessToken(
       user: user,
       issuedAt: now,
@@ -184,6 +192,7 @@ class LocalAuthRepository implements AuthRepository {
   Future<AuthSession> login({
     required String email,
     required String password,
+    Duration tokenTtl = const Duration(minutes: 15),
   }) async {
     final normalizedEmail = email.trim().toLowerCase();
     final now = _now();
@@ -230,7 +239,7 @@ class LocalAuthRepository implements AuthRepository {
     }
 
     _attemptStates.remove(normalizedEmail);
-    final session = _issueSessionFor(matched.first.user);
+    final session = _issueSessionFor(matched.first.user, ttl: tokenTtl);
     await _saveSession(prefs, session);
     return session;
   }
@@ -240,6 +249,7 @@ class LocalAuthRepository implements AuthRepository {
     required String name,
     required String email,
     required String password,
+    Duration tokenTtl = const Duration(minutes: 15),
   }) async {
     final normalizedEmail = email.trim().toLowerCase();
     final trimmedName = name.trim();
@@ -271,13 +281,40 @@ class LocalAuthRepository implements AuthRepository {
     );
     await _saveUsers(prefs, users);
 
-    final session = _issueSessionFor(newUser);
+    final session = _issueSessionFor(newUser, ttl: tokenTtl);
     await _saveSession(prefs, session);
     return session;
   }
 
   @override
-  Future<AuthSession> refreshSession(AuthSession currentSession) async {
+  Future<AuthSession> loginWithToken({required String accessToken}) async {
+    final trimmed = accessToken.trim();
+    final verified = _tokenService.verifyAndDecodeAccessToken(
+      trimmed,
+      now: _now(),
+    );
+    if (verified == null) {
+      throw const AuthException(
+        'Token tidak valid, rusak, atau sudah kedaluwarsa.',
+        code: 'invalid_token',
+      );
+    }
+    final prefs = await _storage;
+    final session = AuthSession(
+      user: verified.user,
+      accessToken: trimmed,
+      refreshToken: _tokenService.generateRefreshToken(),
+      expiresAt: verified.expiresAt,
+    );
+    await _saveSession(prefs, session);
+    return session;
+  }
+
+  @override
+  Future<AuthSession> refreshSession(
+    AuthSession currentSession, {
+    Duration tokenTtl = const Duration(minutes: 15),
+  }) async {
     final prefs = await _storage;
     final users = await _loadUsers(prefs);
     final exists =
@@ -288,7 +325,7 @@ class LocalAuthRepository implements AuthRepository {
         code: 'unauthorized',
       );
     }
-    final refreshed = _issueSessionFor(currentSession.user);
+    final refreshed = _issueSessionFor(currentSession.user, ttl: tokenTtl);
     await _saveSession(prefs, refreshed);
     return refreshed;
   }
@@ -353,6 +390,7 @@ class ApiAuthRepository implements AuthRepository {
   Future<AuthSession> login({
     required String email,
     required String password,
+    Duration tokenTtl = const Duration(minutes: 15),
   }) async {
     final session = await _apiClient.login(email: email, password: password);
     await _persistSession(session);
@@ -364,6 +402,7 @@ class ApiAuthRepository implements AuthRepository {
     required String name,
     required String email,
     required String password,
+    Duration tokenTtl = const Duration(minutes: 15),
   }) async {
     final session = await _apiClient.register(
       name: name,
@@ -375,7 +414,17 @@ class ApiAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<AuthSession> refreshSession(AuthSession currentSession) async {
+  Future<AuthSession> loginWithToken({required String accessToken}) async {
+    final session = await _apiClient.verifyToken(accessToken: accessToken);
+    await _persistSession(session);
+    return session;
+  }
+
+  @override
+  Future<AuthSession> refreshSession(
+    AuthSession currentSession, {
+    Duration tokenTtl = const Duration(minutes: 15),
+  }) async {
     final refreshed = await _apiClient.refreshToken(
       refreshToken: currentSession.refreshToken,
     );
@@ -430,13 +479,20 @@ class InMemoryAuthRepository implements AuthRepository {
   int registerCount = 0;
   int logoutCount = 0;
 
-  AuthSession _issue(AuthUser user) {
+  AuthSession _issue(
+    AuthUser user, {
+    Duration ttl = const Duration(minutes: 15),
+  }) {
     final now = DateTime.now();
     return AuthSession(
       user: user,
-      accessToken: _tokenService.issueAccessToken(user: user, issuedAt: now),
+      accessToken: _tokenService.issueAccessToken(
+        user: user,
+        issuedAt: now,
+        ttl: ttl,
+      ),
       refreshToken: _tokenService.generateRefreshToken(),
-      expiresAt: now.add(const Duration(hours: 24)),
+      expiresAt: now.add(ttl),
     );
   }
 
@@ -447,6 +503,7 @@ class InMemoryAuthRepository implements AuthRepository {
   Future<AuthSession> login({
     required String email,
     required String password,
+    Duration tokenTtl = const Duration(minutes: 15),
   }) async {
     loginCount++;
     if (submitCompleter != null) return submitCompleter!.future;
@@ -459,7 +516,30 @@ class InMemoryAuthRepository implements AuthRepository {
         code: 'invalid_credentials',
       );
     }
-    _currentSession = _issue(user);
+    _currentSession = _issue(user, ttl: tokenTtl);
+    return _currentSession!;
+  }
+
+  @override
+  Future<AuthSession> loginWithToken({required String accessToken}) async {
+    loginCount++;
+    if (submitCompleter != null) return submitCompleter!.future;
+    if (failure != null) throw failure!;
+    final trimmed = accessToken.trim();
+    final verified = _tokenService.verifyAndDecodeAccessToken(trimmed);
+    if (verified == null) {
+      throw const AuthException(
+        'Token tidak valid, rusak, atau sudah kedaluwarsa.',
+        code: 'invalid_token',
+      );
+    }
+    _users.putIfAbsent(verified.user.email.toLowerCase(), () => verified.user);
+    _currentSession = AuthSession(
+      user: verified.user,
+      accessToken: trimmed,
+      refreshToken: _tokenService.generateRefreshToken(),
+      expiresAt: verified.expiresAt,
+    );
     return _currentSession!;
   }
 
@@ -468,6 +548,7 @@ class InMemoryAuthRepository implements AuthRepository {
     required String name,
     required String email,
     required String password,
+    Duration tokenTtl = const Duration(minutes: 15),
   }) async {
     registerCount++;
     if (submitCompleter != null) return submitCompleter!.future;
@@ -486,14 +567,17 @@ class InMemoryAuthRepository implements AuthRepository {
     );
     _users[normalized] = user;
     _passwords[normalized] = password;
-    _currentSession = _issue(user);
+    _currentSession = _issue(user, ttl: tokenTtl);
     return _currentSession!;
   }
 
   @override
-  Future<AuthSession> refreshSession(AuthSession currentSession) async {
+  Future<AuthSession> refreshSession(
+    AuthSession currentSession, {
+    Duration tokenTtl = const Duration(minutes: 15),
+  }) async {
     if (failure != null) throw failure!;
-    _currentSession = _issue(currentSession.user);
+    _currentSession = _issue(currentSession.user, ttl: tokenTtl);
     return _currentSession!;
   }
 

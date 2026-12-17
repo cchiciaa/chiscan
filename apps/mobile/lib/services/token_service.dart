@@ -5,6 +5,16 @@ import 'package:crypto/crypto.dart';
 
 import '../models/auth_models.dart';
 
+class VerifiedTokenPayload {
+  const VerifiedTokenPayload({
+    required this.user,
+    required this.expiresAt,
+  });
+
+  final AuthUser user;
+  final DateTime expiresAt;
+}
+
 class TokenService {
   TokenService({
     String? signingKey,
@@ -77,14 +87,20 @@ class TokenService {
     return '$signingInput.$signature';
   }
 
-  bool verifyAccessToken(String token, {DateTime? now}) {
+  bool verifyAccessToken(String token, {DateTime? now}) =>
+      verifyAndDecodeAccessToken(token, now: now) != null;
+
+  VerifiedTokenPayload? verifyAndDecodeAccessToken(
+    String token, {
+    DateTime? now,
+  }) {
     final parts = token.split('.');
-    if (parts.length != 3) return false;
+    if (parts.length != 3) return null;
     final headerPart = parts[0];
     final payloadPart = parts[1];
     final signaturePart = parts[2];
     if (headerPart.isEmpty || payloadPart.isEmpty || signaturePart.isEmpty) {
-      return false;
+      return null;
     }
 
     final expectedSignature = _sign('$headerPart.$payloadPart');
@@ -92,7 +108,7 @@ class TokenService {
       utf8.encode(signaturePart),
       utf8.encode(expectedSignature),
     )) {
-      return false;
+      return null;
     }
 
     try {
@@ -100,18 +116,33 @@ class TokenService {
           jsonDecode(utf8.decode(_decodeBase64Url(headerPart))) as dynamic;
       final payloadJson =
           jsonDecode(utf8.decode(_decodeBase64Url(payloadPart))) as dynamic;
-      if (headerJson is! Map || payloadJson is! Map) return false;
-      if (headerJson['alg'] != 'HS256') return false;
+      if (headerJson is! Map || payloadJson is! Map) return null;
+      if (headerJson['alg'] != 'HS256') return null;
 
       final sub = payloadJson['sub'];
+      final email = payloadJson['email'];
+      final name = payloadJson['name'];
       final exp = payloadJson['exp'];
-      if (sub is! String || sub.isEmpty || exp is! int) return false;
+      if (sub is! String ||
+          sub.isEmpty ||
+          email is! String ||
+          email.isEmpty ||
+          name is! String ||
+          name.isEmpty ||
+          exp is! int) {
+        return null;
+      }
 
       final currentEpoch =
           (now ?? DateTime.now()).toUtc().millisecondsSinceEpoch ~/ 1000;
-      return exp > currentEpoch;
+      if (exp <= currentEpoch) return null;
+
+      return VerifiedTokenPayload(
+        user: AuthUser(id: sub, name: name, email: email),
+        expiresAt: DateTime.fromMillisecondsSinceEpoch(exp * 1000, isUtc: true),
+      );
     } catch (_) {
-      return false;
+      return null;
     }
   }
 

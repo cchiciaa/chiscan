@@ -75,6 +75,11 @@ class AuthSession {
 
   bool get isExpired => isExpiredAt(DateTime.now());
 
+  Duration remainingLifetimeAt(DateTime now) =>
+      expiresAt.isAfter(now) ? expiresAt.difference(now) : Duration.zero;
+
+  Duration get remainingLifetime => remainingLifetimeAt(DateTime.now());
+
   String get maskedToken {
     if (accessToken.length <= 12) return '••••';
     return '${accessToken.substring(0, 6)}••••${accessToken.substring(accessToken.length - 4)}';

@@ -27,20 +27,42 @@ final authProvider = AsyncNotifierProvider<AuthNotifier, AuthSession?>(
 class AuthNotifier extends AsyncNotifier<AuthSession?> {
   AuthRepository get _repository => ref.read(authRepositoryProvider);
   bool _isBusy = false;
+  Duration _activeTokenTtl = const Duration(minutes: 15);
 
   @override
   Future<AuthSession?> build() => _repository.restoreSession();
 
+  String? ensureValidSessionForAction({DateTime? now}) {
+    final session = state.valueOrNull;
+    if (session == null) return null;
+    final currentNow = now ?? DateTime.now();
+    if (session.isExpiredAt(currentNow)) {
+      unawaited(
+        AppLogger.warning(
+          'Blocked action due to expired token for ${session.user.id}',
+        ),
+      );
+      throw const AuthException(
+        'Akses ditolak: token sudah kedaluwarsa. Perbarui token atau masuk kembali.',
+        code: 'token_expired',
+      );
+    }
+    return session.accessToken;
+  }
+
   Future<bool> login({
     required String email,
     required String password,
+    Duration tokenTtl = const Duration(minutes: 15),
   }) async {
     if (_isBusy) return false;
     _isBusy = true;
     try {
+      _activeTokenTtl = tokenTtl;
       final session = await _repository.login(
         email: email.trim(),
         password: password,
+        tokenTtl: tokenTtl,
       );
       state = AsyncData(session);
       _invalidateUserScopedProviders();
@@ -58,14 +80,17 @@ class AuthNotifier extends AsyncNotifier<AuthSession?> {
     required String name,
     required String email,
     required String password,
+    Duration tokenTtl = const Duration(minutes: 15),
   }) async {
     if (_isBusy) return false;
     _isBusy = true;
     try {
+      _activeTokenTtl = tokenTtl;
       final session = await _repository.register(
         name: name.trim(),
         email: email.trim(),
         password: password,
+        tokenTtl: tokenTtl,
       );
       state = AsyncData(session);
       _invalidateUserScopedProviders();
@@ -80,14 +105,39 @@ class AuthNotifier extends AsyncNotifier<AuthSession?> {
     }
   }
 
-  Future<bool> refreshSession() async {
+  Future<bool> loginWithToken({required String accessToken}) async {
+    if (_isBusy) return false;
+    _isBusy = true;
+    try {
+      final session = await _repository.loginWithToken(
+        accessToken: accessToken.trim(),
+      );
+      state = AsyncData(session);
+      _invalidateUserScopedProviders();
+      unawaited(
+          AppLogger.info('User token login succeeded for ${session.user.id}'));
+      return true;
+    } catch (error) {
+      unawaited(AppLogger.warning('User token login failed: $error'));
+      rethrow;
+    } finally {
+      _isBusy = false;
+    }
+  }
+
+  Future<bool> refreshSession({Duration? tokenTtl}) async {
     final current = state.valueOrNull;
     if (_isBusy || current == null) return false;
     _isBusy = true;
     try {
-      final refreshed = await _repository.refreshSession(current);
+      final effectiveTtl = tokenTtl ?? _activeTokenTtl;
+      final refreshed = await _repository.refreshSession(
+        current,
+        tokenTtl: effectiveTtl,
+      );
       state = AsyncData(refreshed);
-      unawaited(AppLogger.info('Session token refreshed for ${current.user.id}'));
+      unawaited(
+          AppLogger.info('Session token refreshed for ${current.user.id}'));
       return true;
     } catch (error) {
       unawaited(AppLogger.warning('Token refresh failed: $error'));
@@ -95,6 +145,16 @@ class AuthNotifier extends AsyncNotifier<AuthSession?> {
     } finally {
       _isBusy = false;
     }
+  }
+
+  Future<void> handleUnauthorized() async {
+    final currentUserId = state.valueOrNull?.user.id;
+    await _repository.logout();
+    state = const AsyncData(null);
+    _invalidateUserScopedProviders();
+    unawaited(
+      AppLogger.warning('Session cleared after unauthorized API response for $currentUserId'),
+    );
   }
 
   Future<void> logout() async {

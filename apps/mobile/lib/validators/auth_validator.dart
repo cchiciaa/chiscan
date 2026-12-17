@@ -55,3 +55,15 @@ String? validateConfirmPassword(String? value, String password) {
   }
   return null;
 }
+
+String? validateAccessTokenInput(String? value) {
+  final trimmed = value?.trim() ?? '';
+  if (trimmed.isEmpty) {
+    return 'Token akses wajib diisi.';
+  }
+  final parts = trimmed.split('.');
+  if (parts.length != 3 || parts.any((part) => part.isEmpty)) {
+    return 'Format token tidak valid (harus terdiri dari 3 bagian).';
+  }
+  return null;
+}

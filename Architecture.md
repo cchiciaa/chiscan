@@ -135,16 +135,21 @@ API. Base URL default client API adalah `http://localhost:3000/api`.
    `flutter analyze`, 5 putaran `flutter test`, dan build APK debug/release.
 
 8. **Keamanan, Autentikasi, & Token Sesi**:
-   - **Auth Gate & Login/Registrasi**: aplikasi membuka layar autentikasi
-     (`LoginScreen`) terlebih dahulu sebelum mengakses dashboard. Mendukung akun
-     demo (`nadia@chiscan.app` / `ChiScan123`) maupun pendaftaran akun baru.
-   - **Password Hashing & Token Sesi**: kata sandi di-hash dengan salt acak
-     (`TokenService.hashPassword`) menggunakan `HMAC-SHA256` iteratif; sesi
-     memakai token bertanda tangan `HS256` (`accessToken` + `refreshToken` +
-     `expiresAt`) yang diverifikasi saat aplikasi dibuka ulang.
-   - **Proteksi Brute-Force & Bearer API**: 5 percobaan login gagal mengunci
-     sementara akun selama 30 detik (`rate_limited`); seluruh endpoint API
-     mengirim header `Authorization: Bearer <token>`.
+   - **Auth Gate, Login/Registrasi, & Masuk Token**: aplikasi membuka layar
+     autentikasi (`LoginScreen`) sebelum mengakses dashboard, mendukung akun
+     demo (`nadia@chiscan.app` / `ChiScan123`), pendaftaran akun baru, serta
+     mode **Masuk Token** (login langsung menggunakan `accessToken` `HS256` yang
+     tervalidasi, dilengkapi chip **Buat Token Demo** dan tombol **Salin/Verifikasi
+     Token** di kartu Keamanan Profil).
+   - **Password Hashing, Umur Token (TTL), & Penegakan Akses**: kata sandi di-hash
+     dengan salt acak (`TokenService.hashPassword`) menggunakan `HMAC-SHA256`
+     iteratif; `accessToken` `HS256` mendukung pilihan umur token (`1 Menit`,
+     `15 Menit`, `24 Jam`) beserta `refreshToken` dan `expiresAt`. Seluruh
+     request API wajib menyertakan `Authorization: Bearer <token>` valid (menolak
+     token kosong/kedaluwarsa dengan `401`), dan aksi perubahan data di UI
+     otomatis dikunci apabila token sudah kedaluwarsa hingga diperbarui.
+   - **Proteksi Brute-Force**: 5 percobaan login gagal mengunci sementara akun
+     selama 30 detik (`rate_limited`).
    - **Isolasi Data & Redaksi Log**: sesi tagihan dan profil diisolasi per
      `userId`; `AppLogger.sanitize` menyensor token, kata sandi, email, dan
      nomor panjang sebelum disimpan ke log.

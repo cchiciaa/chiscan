@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/auth_models.dart';
 import '../models/bill_session.dart';
 import '../models/user_profile.dart';
+import '../providers/auth_provider.dart';
 import '../providers/bill_session_provider.dart';
 import '../providers/profile_provider.dart';
 import '../utils/currency_formatter.dart';
@@ -42,6 +44,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
 
     setState(() => _isUpdatingPaymentStatus = true);
     try {
+      ref.read(authProvider.notifier).ensureValidSessionForAction();
       await ref.read(billSessionRepositoryProvider).updateSession(
             id: _session.id,
             title: _session.title,
@@ -59,7 +62,11 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
     } catch (error) {
       if (mounted) {
         UiFeedback.showError(
-            context, 'Gagal menyimpan status pembayaran: $error');
+          context,
+          error is AuthException
+              ? error.message
+              : 'Gagal menyimpan status pembayaran: $error',
+        );
       }
     } finally {
       if (mounted) setState(() => _isUpdatingPaymentStatus = false);

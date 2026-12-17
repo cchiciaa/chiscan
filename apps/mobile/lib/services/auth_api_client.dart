@@ -77,6 +77,22 @@ class AuthApiClient {
     return _parseSessionResponse(response, 'Gagal memperbarui token sesi');
   }
 
+  Future<AuthSession> verifyToken({required String accessToken}) async {
+    final trimmed = accessToken.trim();
+    final response = await withApiTimeout(
+      _client.post(
+        Uri.parse('$baseUrl/auth/verify-token'),
+        headers: {
+          'Accept': 'application/json',
+          if (trimmed.isNotEmpty) 'Authorization': 'Bearer $trimmed',
+        },
+      ),
+      _timeout,
+    );
+
+    return _parseSessionResponse(response, 'Token tidak valid atau kedaluwarsa');
+  }
+
   Future<void> logout({required String accessToken}) async {
     final response = await withApiTimeout(
       _client.post(

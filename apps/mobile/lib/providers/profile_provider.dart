@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/api_config.dart';
 import '../models/user_profile.dart';
 import '../repositories/profile_repository.dart';
+import '../services/bill_session_api_client.dart';
 import 'auth_provider.dart';
 
 final profileRepositoryProvider = Provider<ProfileRepository>(
@@ -12,6 +13,9 @@ final profileRepositoryProvider = Provider<ProfileRepository>(
     if (ApiConfig.useApi) {
       return ApiProfileRepository(
         tokenProvider: () => ref.read(authProvider).valueOrNull?.accessToken,
+        requireValidToken: true,
+        isTokenExpired: () =>
+            ref.read(authProvider).valueOrNull?.isExpired ?? true,
       );
     }
     final user = session?.user;
@@ -66,10 +70,14 @@ class ProfileNotifier extends AsyncNotifier<UserProfile> {
 
     state = const AsyncLoading();
     try {
+      ref.read(authProvider.notifier).ensureValidSessionForAction();
       final saved = await _repository.updateProfile(updated);
       state = AsyncData(saved);
       return true;
     } catch (error, stackTrace) {
+      if (error is ApiException && error.isUnauthorized) {
+        await ref.read(authProvider.notifier).handleUnauthorized();
+      }
       state = AsyncError(error, stackTrace);
       return false;
     }

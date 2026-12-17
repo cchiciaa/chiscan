@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chiscan_mobile/app.dart';
 import 'package:chiscan_mobile/models/auth_models.dart';
+import 'package:chiscan_mobile/models/bill_session.dart';
 import 'package:chiscan_mobile/models/user_profile.dart';
 import 'package:chiscan_mobile/providers/auth_provider.dart';
 import 'package:chiscan_mobile/providers/bill_session_provider.dart';
@@ -14,6 +15,7 @@ import 'package:chiscan_mobile/repositories/bill_session_repository.dart';
 import 'package:chiscan_mobile/repositories/profile_repository.dart';
 import 'package:chiscan_mobile/screens/login_screen.dart';
 import 'package:chiscan_mobile/screens/profile_screen.dart';
+import 'package:chiscan_mobile/services/token_service.dart';
 
 void main() {
   Widget buildApp({
@@ -110,6 +112,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.ensureVisible(find.byKey(const Key('auth-submit-button')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('auth-submit-button')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('auth-submit-button')));
@@ -144,6 +147,7 @@ void main() {
     await tester.enterText(
         find.byKey(const Key('auth-password-field')), 'salah1234');
     await tester.ensureVisible(find.byKey(const Key('auth-submit-button')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('auth-submit-button')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('auth-error-banner')), findsOneWidget);
@@ -151,6 +155,7 @@ void main() {
     await tester.tap(find.byKey(const Key('demo-account-chip')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('auth-submit-button')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('auth-submit-button')));
     await tester.pumpAndSettle();
 
@@ -175,6 +180,14 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    final tokenService = TokenService();
+    final validToken = tokenService.issueAccessToken(
+      user: const AuthUser(
+        id: 'u-1',
+        name: 'Nadia Pratama',
+        email: 'nadia@chiscan.app',
+      ),
+    );
     final authRepo = InMemoryAuthRepository(
       initialSession: AuthSession(
         user: const AuthUser(
@@ -182,7 +195,7 @@ void main() {
           name: 'Nadia Pratama',
           email: 'nadia@chiscan.app',
         ),
-        accessToken: 'header123456.payload7890.signature1234',
+        accessToken: validToken,
         refreshToken: 'refresh-1',
         expiresAt: DateTime.now().add(const Duration(hours: 24)),
       ),
@@ -217,6 +230,14 @@ void main() {
     expect(find.text('Token Aktif'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
+    await tester.tap(find.byKey(const Key('copy-token-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Token akses disalin ke clipboard.'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('verify-token-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Token HS256 valid dan masih aktif.'), findsOneWidget);
+
     await tester.tap(find.byKey(const Key('refresh-token-button')));
     await tester.pumpAndSettle();
     expect(find.text('Token sesi berhasil diperbarui.'), findsOneWidget);
@@ -233,5 +254,121 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Mode Masuk Token memvalidasi format, menolak token palsu, dan berhasil masuk dengan token demo',
+      (tester) async {
+    final authRepo = InMemoryAuthRepository();
+    await tester.pumpWidget(buildApp(authRepo: authRepo));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('auth-mode-token')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+        find.byKey(const Key('auth-token-field')), 'token-tidak-valid');
+    await tester.ensureVisible(find.byKey(const Key('auth-submit-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('auth-submit-button')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Format token tidak valid (harus terdiri dari 3 bagian).'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.byKey(const Key('auth-token-field')),
+      'aaa.bbb.ccc',
+    );
+    await tester.ensureVisible(find.byKey(const Key('auth-submit-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('auth-submit-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('auth-error-banner')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('generate-demo-token-chip')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('auth-submit-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('auth-submit-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sesi Tagihan'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Pemilihan umur token (1 Menit) tampil di Dashboard dan token kedaluwarsa mengunci aksi hingga diperbarui',
+      (tester) async {
+    final authRepo = InMemoryAuthRepository();
+    await tester.pumpWidget(buildApp(authRepo: authRepo));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('demo-account-chip')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('ttl-1m')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ttl-1m')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('auth-submit-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('auth-submit-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('dashboard-token-status-card')), findsOneWidget);
+    expect(find.textContaining('Token API aktif'), findsOneWidget);
+
+    final expiredAuthRepo = InMemoryAuthRepository(
+      initialSession: AuthSession(
+        user: AuthUser(
+          id: UserProfile.defaultUserId,
+          name: UserProfile.defaultProfile.name,
+          email: UserProfile.defaultProfile.email,
+        ),
+        accessToken: 'expired.access.token',
+        refreshToken: 'ref-expired',
+        expiresAt: DateTime.now().subtract(const Duration(minutes: 2)),
+      ),
+    );
+    final sessionRepo = InMemoryBillSessionRepository(
+      initialSessions: const [
+        BillSession(
+          id: 's-1',
+          title: 'Sesi Terproteksi',
+          hostName: 'Nadia',
+          grandTotalAmount: 50000,
+          participantCount: 1,
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('expired-dashboard-app'),
+        overrides: [
+          authRepositoryProvider.overrideWithValue(expiredAuthRepo),
+          billSessionRepositoryProvider.overrideWithValue(sessionRepo),
+          profileRepositoryProvider
+              .overrideWithValue(InMemoryProfileRepository()),
+        ],
+        child: const ChiScanApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Token kedaluwarsa — aksi terkunci'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('delete-session-s-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Hapus Sesi?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('confirm-delete-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('token sudah kedaluwarsa'), findsOneWidget);
+    expect((await sessionRepo.fetchSessions()).length, 1);
+
+    await tester.tap(find.byKey(const Key('dashboard-refresh-token-button')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Token API aktif'), findsOneWidget);
   });
 }

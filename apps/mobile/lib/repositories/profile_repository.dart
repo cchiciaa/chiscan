@@ -17,18 +17,33 @@ class ApiProfileRepository implements ProfileRepository {
     String? baseUrl,
     Duration? timeout,
     String? Function()? tokenProvider,
+    bool requireValidToken = false,
+    bool Function()? isTokenExpired,
   })  : _client = client ?? http.Client(),
         baseUrl = baseUrl ?? ApiConfig.baseUrl,
         _timeout = timeout ?? ApiConfig.requestTimeout,
-        _tokenProvider = tokenProvider;
+        _tokenProvider = tokenProvider,
+        _requireValidToken = requireValidToken,
+        _isTokenExpired = isTokenExpired;
 
   final http.Client _client;
   final String baseUrl;
   final Duration _timeout;
   final String? Function()? _tokenProvider;
+  final bool _requireValidToken;
+  final bool Function()? _isTokenExpired;
 
   Map<String, String> _authHeaders({bool includeContentType = false}) {
     final token = _tokenProvider?.call();
+    if (_requireValidToken &&
+        (token == null ||
+            token.isEmpty ||
+            (_isTokenExpired?.call() ?? false))) {
+      throw const ApiException(
+        'Token akses tidak ada atau sudah kedaluwarsa.',
+        401,
+      );
+    }
     return {
       if (includeContentType) 'Content-Type': 'application/json',
       'Accept': 'application/json',

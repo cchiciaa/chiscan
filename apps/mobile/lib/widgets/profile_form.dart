@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/auth_models.dart';
 import '../models/user_profile.dart';
 import '../providers/profile_provider.dart';
 import '../utils/ui_feedback.dart';
@@ -142,7 +143,9 @@ class _ProfileFormState extends ConsumerState<ProfileForm> {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Gagal menyimpan profil. Silakan coba kembali.',
+              error is AuthException
+                  ? error.message
+                  : 'Gagal menyimpan profil. Silakan coba kembali.',
               style: TextStyle(
                 color: Theme.of(context).colorScheme.onErrorContainer,
                 fontWeight: FontWeight.w500,

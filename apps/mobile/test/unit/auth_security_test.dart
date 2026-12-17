@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chiscan_mobile/models/auth_models.dart';
+import 'package:chiscan_mobile/providers/auth_provider.dart';
 import 'package:chiscan_mobile/repositories/auth_repository.dart';
 import 'package:chiscan_mobile/repositories/profile_repository.dart';
 import 'package:chiscan_mobile/services/app_logger.dart';
@@ -90,6 +92,10 @@ void main() {
       expect(validateConfirmPassword('', 'ChiScan123'), isNotNull);
       expect(validateConfirmPassword('Beda1234', 'ChiScan123'), isNotNull);
       expect(validateConfirmPassword('ChiScan123', 'ChiScan123'), isNull);
+
+      expect(validateAccessTokenInput(''), isNotNull);
+      expect(validateAccessTokenInput('hanya-dua.bagian'), isNotNull);
+      expect(validateAccessTokenInput('a.b.c'), isNull);
     });
   });
 
@@ -192,6 +198,74 @@ void main() {
           await repo.login(email: 'nadia@chiscan.app', password: 'ChiScan123');
       expect(recovered.user.email, 'nadia@chiscan.app');
     });
+
+    test('loginWithToken menerima token valid dan menolak token palsu/kadaluarsa',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      var now = DateTime.utc(2026, 12, 11, 9, 0, 0);
+      final tokenService = TokenService();
+      final repo = LocalAuthRepository(prefs, tokenService, () => now);
+
+      final validToken = tokenService.issueAccessToken(
+        user: const AuthUser(
+          id: 'user-default-1',
+          name: 'Nadia Pratama',
+          email: 'nadia@chiscan.app',
+        ),
+        issuedAt: now,
+        ttl: const Duration(hours: 2),
+      );
+
+      final session = await repo.loginWithToken(accessToken: validToken);
+      expect(session.user.email, 'nadia@chiscan.app');
+      expect((await repo.restoreSession())?.accessToken, validToken);
+
+      await expectLater(
+        () => repo.loginWithToken(accessToken: '${validToken}x'),
+        throwsA(
+          isA<AuthException>().having((e) => e.code, 'code', 'invalid_token'),
+        ),
+      );
+
+      now = now.add(const Duration(hours: 3));
+      await expectLater(
+        () => repo.loginWithToken(accessToken: validToken),
+        throwsA(
+          isA<AuthException>().having((e) => e.code, 'code', 'invalid_token'),
+        ),
+      );
+    });
+
+    test('umur token (TTL) kustom kedaluwarsa sesuai durasi dan diperpanjang saat refresh',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      var now = DateTime.utc(2026, 12, 11, 9, 0, 0);
+      final repo = LocalAuthRepository(prefs, TokenService(), () => now);
+
+      final shortSession = await repo.login(
+        email: 'nadia@chiscan.app',
+        password: 'ChiScan123',
+        tokenTtl: const Duration(minutes: 1),
+      );
+      expect(shortSession.remainingLifetimeAt(now), const Duration(minutes: 1));
+
+      now = now.add(const Duration(seconds: 30));
+      expect(shortSession.isExpiredAt(now), isFalse);
+      expect(await repo.restoreSession(), isNotNull);
+
+      now = now.add(const Duration(seconds: 31));
+      expect(shortSession.isExpiredAt(now), isTrue);
+      expect(await repo.restoreSession(), isNull);
+
+      final refreshed = await repo.refreshSession(
+        shortSession,
+        tokenTtl: const Duration(minutes: 5),
+      );
+      expect(refreshed.isExpiredAt(now), isFalse);
+      expect(refreshed.remainingLifetimeAt(now), const Duration(minutes: 5));
+    });
   });
 
   group('AuthApiClient & Bearer Authorization Header', () {
@@ -226,6 +300,12 @@ void main() {
               'Bearer header.payload.signature');
           return http.Response('', 204);
         }
+        if (request.url.path == '/api/auth/verify-token') {
+          expect(request.method, 'POST');
+          expect(request.headers['Authorization'],
+              'Bearer header.payload.signature');
+          return http.Response(jsonEncode(sessionJson), 200);
+        }
         return http.Response('Not found', 404);
       });
 
@@ -248,6 +328,10 @@ void main() {
       final refreshed =
           await apiClient.refreshToken(refreshToken: 'refresh-123');
       expect(refreshed.refreshToken, 'refresh-123');
+
+      final verified =
+          await apiClient.verifyToken(accessToken: loggedIn.accessToken);
+      expect(verified.user.email, 'nadia@chiscan.app');
 
       await apiClient.logout(accessToken: loggedIn.accessToken);
     });
@@ -326,6 +410,112 @@ void main() {
 
       expect(await sessionApi.getSessions(), isEmpty);
       expect((await profileApi.fetchProfile()).name, 'Nadia');
+    });
+
+    test('requireValidToken menolak request API dengan 401 jika token kosong atau kedaluwarsa',
+        () async {
+      var httpCalled = false;
+      final mockClient = MockClient((request) async {
+        httpCalled = true;
+        return http.Response('[]', 200);
+      });
+
+      String? activeToken;
+      var expired = false;
+
+      final guardedSessionApi = BillSessionApiClient(
+        client: mockClient,
+        baseUrl: 'http://example.com/api',
+        tokenProvider: () => activeToken,
+        requireValidToken: true,
+        isTokenExpired: () => expired,
+      );
+      final guardedProfileApi = ApiProfileRepository(
+        client: mockClient,
+        baseUrl: 'http://example.com/api',
+        tokenProvider: () => activeToken,
+        requireValidToken: true,
+        isTokenExpired: () => expired,
+      );
+
+      await expectLater(
+        () => guardedSessionApi.getSessions(),
+        throwsA(isA<ApiException>().having((e) => e.isUnauthorized, '401', true)),
+      );
+      await expectLater(
+        () => guardedProfileApi.fetchProfile(),
+        throwsA(isA<ApiException>().having((e) => e.isUnauthorized, '401', true)),
+      );
+      expect(httpCalled, isFalse);
+
+      activeToken = 'valid-token';
+      expired = true;
+      await expectLater(
+        () => guardedSessionApi.getSessions(),
+        throwsA(isA<ApiException>().having((e) => e.isUnauthorized, '401', true)),
+      );
+      expect(httpCalled, isFalse);
+
+      expired = false;
+      expect(await guardedSessionApi.getSessions(), isEmpty);
+      expect(httpCalled, isTrue);
+    });
+
+    test('AuthNotifier.ensureValidSessionForAction mengizinkan token aktif dan menolak token kedaluwarsa',
+        () async {
+      final activeContainer = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(
+            InMemoryAuthRepository(
+              initialSession: AuthSession(
+                user: const AuthUser(
+                  id: 'u-1',
+                  name: 'Nadia',
+                  email: 'nadia@chiscan.app',
+                ),
+                accessToken: 'tok-active',
+                refreshToken: 'ref-1',
+                expiresAt: DateTime.now().add(const Duration(minutes: 10)),
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(activeContainer.dispose);
+      await activeContainer.read(authProvider.future);
+      expect(
+        activeContainer.read(authProvider.notifier).ensureValidSessionForAction(),
+        'tok-active',
+      );
+
+      final expiredContainer = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(
+            InMemoryAuthRepository(
+              initialSession: AuthSession(
+                user: const AuthUser(
+                  id: 'u-1',
+                  name: 'Nadia',
+                  email: 'nadia@chiscan.app',
+                ),
+                accessToken: 'tok-expired',
+                refreshToken: 'ref-2',
+                expiresAt: DateTime.now().subtract(const Duration(minutes: 1)),
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(expiredContainer.dispose);
+      await expiredContainer.read(authProvider.future);
+      expect(
+        () => expiredContainer
+            .read(authProvider.notifier)
+            .ensureValidSessionForAction(),
+        throwsA(
+          isA<AuthException>().having((e) => e.code, 'code', 'token_expired'),
+        ),
+      );
     });
   });
 

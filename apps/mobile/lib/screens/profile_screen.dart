@@ -6,6 +6,7 @@ import '../models/auth_models.dart';
 import '../providers/auth_provider.dart';
 import '../providers/profile_provider.dart';
 import '../services/app_logger.dart';
+import '../services/token_service.dart';
 import '../utils/ui_feedback.dart';
 import '../widgets/adaptive_container.dart';
 import '../widgets/profile_form.dart';
@@ -99,7 +100,23 @@ class ProfileScreen extends ConsumerWidget {
     final month = local.month.toString().padLeft(2, '0');
     final hour = local.hour.toString().padLeft(2, '0');
     final minute = local.minute.toString().padLeft(2, '0');
-    return '$day/$month/${local.year} $hour:$minute';
+    final second = local.second.toString().padLeft(2, '0');
+    return '$day/$month/${local.year} $hour:$minute:$second';
+  }
+
+  String _formatRemaining(AuthSession session) {
+    final remaining = session.remainingLifetime;
+    if (remaining <= Duration.zero) {
+      return 'Status: Sudah kedaluwarsa — perbarui token untuk melanjutkan aksi';
+    }
+    if (remaining.inHours >= 1) {
+      final mins = remaining.inMinutes % 60;
+      return 'Sisa umur: ${remaining.inHours} jam $mins menit';
+    }
+    if (remaining.inMinutes >= 1) {
+      return 'Sisa umur: ${remaining.inMinutes} menit';
+    }
+    return 'Sisa umur: ${remaining.inSeconds} detik';
   }
 
   Widget _buildSecurityCard(
@@ -108,6 +125,7 @@ class ProfileScreen extends ConsumerWidget {
     AuthSession session,
   ) {
     final colorScheme = Theme.of(context).colorScheme;
+    final expired = session.isExpired;
     return Card(
       key: const Key('profile-security-card'),
       elevation: 0,
@@ -133,15 +151,16 @@ class ProfileScreen extends ConsumerWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: Colors.green.shade100,
+                    color: expired ? Colors.red.shade100 : Colors.green.shade100,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    'Token Aktif',
+                    expired ? 'Token Kedaluwarsa' : 'Token Aktif',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: Colors.green.shade900,
+                      color:
+                          expired ? Colors.red.shade900 : Colors.green.shade900,
                     ),
                   ),
                 ),
@@ -162,11 +181,52 @@ class ProfileScreen extends ConsumerWidget {
               'Berlaku hingga ${_formatExpiry(session.expiresAt)}',
               style: const TextStyle(fontSize: 12, color: Colors.grey),
             ),
+            const SizedBox(height: 2),
+            Text(
+              _formatRemaining(session),
+              style: TextStyle(
+                fontSize: 12,
+                color: expired ? colorScheme.error : Colors.teal.shade700,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
             const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
+                OutlinedButton.icon(
+                  key: const Key('copy-token-button'),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: session.accessToken));
+                    UiFeedback.showSuccess(
+                      context,
+                      'Token akses disalin ke clipboard.',
+                    );
+                  },
+                  icon: const Icon(Icons.copy_outlined, size: 18),
+                  label: const Text('Salin Token'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('verify-token-button'),
+                  onPressed: () {
+                    final valid = TokenService()
+                        .verifyAccessToken(session.accessToken);
+                    if (valid) {
+                      UiFeedback.showSuccess(
+                        context,
+                        'Token HS256 valid dan masih aktif.',
+                      );
+                    } else {
+                      UiFeedback.showError(
+                        context,
+                        'Token tidak valid atau sudah kedaluwarsa.',
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.verified_outlined, size: 18),
+                  label: const Text('Verifikasi Token'),
+                ),
                 OutlinedButton.icon(
                   key: const Key('refresh-token-button'),
                   onPressed: () async {

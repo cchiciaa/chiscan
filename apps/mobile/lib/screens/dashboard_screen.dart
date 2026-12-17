@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/auth_models.dart';
 import '../models/bill_session.dart';
 import '../models/user_profile.dart';
 import '../providers/auth_provider.dart';
@@ -90,8 +91,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         UiFeedback.showSuccess(
             context, 'Sesi "${session.title}" berhasil dihapus.');
       } else {
+        final error = ref.read(billSessionsProvider).error;
         UiFeedback.showError(
-            context, 'Gagal menghapus sesi "${session.title}".');
+          context,
+          error is AuthException
+              ? error.message
+              : 'Gagal menghapus sesi "${session.title}".',
+        );
       }
     }
   }
@@ -130,10 +136,88 @@ $transferInfo
 ''';
   }
 
+  String _formatExpiryClock(DateTime expiresAt) {
+    final local = expiresAt.toLocal();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    final second = local.second.toString().padLeft(2, '0');
+    return '$hour:$minute:$second';
+  }
+
+  Future<void> _handleRefreshToken(BuildContext context) async {
+    final ok = await ref.read(authProvider.notifier).refreshSession();
+    if (!context.mounted) return;
+    if (ok) {
+      UiFeedback.showSuccess(context, 'Token sesi berhasil diperbarui.');
+    } else {
+      UiFeedback.showError(context, 'Gagal memperbarui token sesi.');
+    }
+  }
+
+  Widget _buildTokenStatusBar(BuildContext context, AuthSession session) {
+    final expired = session.isExpired;
+    final colorScheme = Theme.of(context).colorScheme;
+    final bgColor = expired
+        ? colorScheme.errorContainer
+        : colorScheme.secondaryContainer.withValues(alpha: 0.65);
+    final fgColor =
+        expired ? colorScheme.onErrorContainer : colorScheme.onSecondaryContainer;
+    void onRefreshPressed() => _handleRefreshToken(context);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Card(
+        key: const Key('dashboard-token-status-card'),
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        color: bgColor,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              Icon(
+                expired ? Icons.gpp_bad_outlined : Icons.verified_user_outlined,
+                size: 18,
+                color: fgColor,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  expired
+                      ? 'Token kedaluwarsa — aksi terkunci'
+                      : 'Token API aktif • berlaku s.d. ${_formatExpiryClock(session.expiresAt)}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: fgColor,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (expired)
+                FilledButton(
+                  key: const Key('dashboard-refresh-token-button'),
+                  onPressed: onRefreshPressed,
+                  child: const Text('Perbarui'),
+                )
+              else
+                TextButton(
+                  key: const Key('dashboard-refresh-token-button'),
+                  onPressed: onRefreshPressed,
+                  child: const Text('Perbarui'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final sessions = ref.watch(billSessionsProvider);
     final profile = ref.watch(profileProvider).valueOrNull;
+    final authSession = ref.watch(authProvider).valueOrNull;
 
     return Scaffold(
       appBar: AppBar(
@@ -175,7 +259,12 @@ $transferInfo
       body: SafeArea(
         child: AdaptiveContainer(
           maxWidth: 800,
-          child: sessions.when(
+          child: Column(
+            children: [
+              if (authSession != null)
+                _buildTokenStatusBar(context, authSession),
+              Expanded(
+                child: sessions.when(
             loading: () => const Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -296,6 +385,9 @@ $transferInfo
                 ),
               );
             },
+          ),
+              ),
+            ],
           ),
         ),
       ),

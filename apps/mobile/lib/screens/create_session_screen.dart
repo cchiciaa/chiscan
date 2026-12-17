@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/auth_models.dart';
 import '../models/bill_session.dart';
 import '../providers/bill_session_provider.dart';
 import '../providers/profile_provider.dart';
@@ -740,9 +741,11 @@ class _CreateSessionScreenState extends ConsumerState<CreateSessionScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              isEditing
-                                  ? 'Sesi gagal diperbarui. Coba lagi.'
-                                  : 'Sesi gagal dibuat. Coba lagi.',
+                              submitError is AuthException
+                                  ? submitError.message
+                                  : isEditing
+                                      ? 'Sesi gagal diperbarui. Coba lagi.'
+                                      : 'Sesi gagal dibuat. Coba lagi.',
                               style: TextStyle(
                                 color: Theme.of(context)
                                     .colorScheme

@@ -12,6 +12,8 @@ import 'auth_provider.dart';
 final billSessionApiClientProvider = Provider<BillSessionApiClient>(
   (ref) => BillSessionApiClient(
     tokenProvider: () => ref.read(authProvider).valueOrNull?.accessToken,
+    requireValidToken: ApiConfig.useApi,
+    isTokenExpired: () => ref.read(authProvider).valueOrNull?.isExpired ?? true,
   ),
 );
 
@@ -46,10 +48,14 @@ class BillSessionsNotifier extends AsyncNotifier<List<BillSession>> {
   Future<bool> deleteSession(String id) async {
     state = const AsyncLoading();
     try {
+      ref.read(authProvider.notifier).ensureValidSessionForAction();
       await _repository.deleteSession(id);
       state = await AsyncValue.guard(_repository.fetchSessions);
       return true;
     } catch (error, stackTrace) {
+      if (error is ApiException && error.isUnauthorized) {
+        await ref.read(authProvider.notifier).handleUnauthorized();
+      }
       state = AsyncError(error, stackTrace);
       return false;
     }
@@ -82,6 +88,7 @@ class CreateSessionNotifier extends AsyncNotifier<void> {
     if (state.isLoading) return false;
     state = const AsyncLoading();
     try {
+      ref.read(authProvider.notifier).ensureValidSessionForAction();
       if (id != null) {
         await _repository.updateSession(
           id: id,
@@ -110,6 +117,9 @@ class CreateSessionNotifier extends AsyncNotifier<void> {
       state = const AsyncData(null);
       return true;
     } catch (error, stackTrace) {
+      if (error is ApiException && error.isUnauthorized) {
+        await ref.read(authProvider.notifier).handleUnauthorized();
+      }
       state = AsyncError(error, stackTrace);
       return false;
     }
